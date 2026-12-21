@@ -63,7 +63,9 @@ $env:PATH = (Join-Path $PWD 'build/install/bin') + ';' + $env:PATH
 
 ### 库和资源
 
-项目配置写在 `sCrpp.toml`。在已有的 `[dependencies]` 中添加对应行，运行 `scrate install`，将生成的 `scrate.lock` 一并提交。默认[包仓库](https://scrate.shapy.cn)使用静态索引，也可使用[本地路径和自托管仓库](docs/SCRATE.md)。
+访问 scrate 默认包仓库 **[scrate.shapy.cn](https://scrate.shapy.cn/)**，可浏览可用的库、查看版本和依赖关系，并复制 TOML 配置。
+
+将配置粘贴到 `sCrpp.toml` 的 `[dependencies]` 下，运行 `scrate install`，将生成的 `scrate.lock` 一并提交。也可使用[本地路径和自托管仓库](docs/SCRATE.md)。
 
 | 包 | 用途 |
 | --- | --- |

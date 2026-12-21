@@ -53,6 +53,19 @@ class ResourceTests(unittest.TestCase):
         self.assertEqual(data["package"], "__scl_demo")
         self.assertEqual(data["lists"][0]["name"], "__scl_demo::data")
 
+    def test_native_bitmap(self):
+        raw = png()
+        (self.root / "resources" / "raw.png").write_bytes(raw)
+        self.config('[[costumes]]\nfile="raw.png"\nbitmap=true\n')
+        item = self.build()["costumes"][0]
+        self.assertEqual(self.asset(item), raw)
+        self.assertEqual((item["dataFormat"], item["bitmapResolution"]), ("png", 2))
+        self.assertEqual((item["rotationCenterX"], item["rotationCenterY"]), (1, 0.5))
+        for extra in ('bitmap="yes"', 'bitmap=true\nsize=[10,10]'):
+            self.config('[[costumes]]\nfile="raw.png"\n' + extra)
+            with self.assertRaisesRegex(ValueError, "bitmap"):
+                self.build()
+
     def test_png_preserves_pixels_and_default_dimensions(self):
         original = png()
         (self.root / "resources" / "image.dark.png").write_bytes(original)

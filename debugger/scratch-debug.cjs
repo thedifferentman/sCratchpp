@@ -103,6 +103,8 @@ class LldbAdapter extends Adapter {
     }
     async handle(req) {
         const a = req.arguments || {};
+        if (req.command.startsWith('runtime.') || ['scrppInput','scrppRuntimeURL'].includes(req.command))
+            return super.handle(req);
         if (this.options.noDebug) return super.handle(req.command === 'launch' ?
             {...req, arguments: {...a, noDebug: true}} : req);
         switch (req.command) {
@@ -130,7 +132,7 @@ class LldbAdapter extends Adapter {
         this.bridge = new Bridge(a, message => {
             if (message.event === 'stopped') { firstStopResolve(message.body); this.rsp?.notifyStopped(message.body); }
             else if (message.event === 'terminated') { firstStopReject(new Error('Program exited before a source execution point')); this.rsp?.notifyExited(message.body); }
-            else if (message.event === 'output' || message.event === 'scrppPlayer') this.event(message.event, message.body);
+            else if (message.event === 'output' || message.event === 'scrppPlayer' || message.event === 'scrppTerminal') this.event(message.event, message.body);
         });
         try {
             const {generateSymbols} = require('./symbols.cjs');

@@ -16,12 +16,43 @@ VS Code ─ DAP ─ scratch-debug.cjs ─ DAP ─ lldb-dap
 
 LLVM 调试信息描述源码和变量，编译器记录 IR 到积木的映射。宿主生成一个仅供 LLDB 读取的 ELF/DWARF 文件，为 IR 指令赋予虚拟执行地址。该文件的机器码不在宿主 CPU 上执行；真实执行、内存读取和暂停仍由 TW 完成。
 
+## 运行时数据接口
+
+从 0.1.9 开始，本地播放器和浏览器桥在调试、普通运行时均提供变量与列表访问。命令行用 `scrate run --local`，连接日志中的 `Runtime API` 地址。VS Code 在活动会话中运行命令 **sCr++: Copy Runtime WebSocket URL**。地址形如 `ws://127.0.0.1:<port>/<token>/runtime`，只在当前会话有效。请保密，持有地址的本地程序可修改项目数据。
+
+外部客户端使用不带浏览器 Origin 的 WebSocket，等播放器就绪后发送 JSON。以下 Node.js 示例使用内置 WebSocket 和命令行传入的会话地址。
+
+```js
+const socket = new WebSocket(process.argv[2]);
+socket.onopen = () => socket.send(JSON.stringify({id:1,method:"runtime.list"}));
+socket.onmessage = ({data}) => { console.log(JSON.parse(data)); socket.close(); };
+```
+
+| method | args 示例 | 返回 |
+| --- | --- | --- |
+| `runtime.list` | `[]` | 角色、变量与列表的 ID、名称、类型及列表长度 |
+| `runtime.read` | `[{"name":"__scl_status"}]` | 当前标量 |
+| `runtime.read` | `[{"name":"__scl_memory","offset":0,"count":4}]` | 从零基偏移开始的元素，单次最多 65536 项 |
+| `runtime.write` | `[{"name":"score","value":42}]` | 写入的值 |
+| `runtime.write` | `[{"name":"items","offset":1,"value":[7,8]}]` | 从第二项开始覆盖两项，返回新长度 |
+| `runtime.write` | `[{"name":"items","offset":0,"deleteCount":0,"value":["first"]}]` | 在开头插入，返回新长度 |
+
+返回 `{id,result}` 或 `{id,error}`。同名时用 `{target,id}` 替代 `{name}`，这里的 id 是枚举得到的变量 ID。列表写入默认覆盖与 value 等长的区间，指定 deleteCount 可以插入、删除或替换。内存只允许等长字节写入，客体地址 1 对应 offset 0。运行中需等 VM 让出执行权，若要改动多个相关字段，请自行约定就绪标志。避免改写程序正在使用的栈和 `__scrpp_io_*` 通信变量。
+
+Node 运行器也可使用 `bridge.request(method, options)`，VS Code 可以通过 `session.customRequest(method, options)` 访问同一组方法。接口只操作 Scratch 数据，无法调用调试器命令或启动任意主机程序。直接打开 SB3 时没有这条连接。
+
+## 本地运行
+
+只需要查看作品时，在项目目录运行 `scrate run --local`。Node.js 20+ 会在回环地址的临时端口提供随附的 TurboWarp 播放器，打开浏览器并启动绿旗。可重跑、停止或切换全屏。加 `--no-open` 只显示本地地址，关闭页面或按 Ctrl+C 结束会话。
+
+本地运行复用 VS Code 的播放引擎，只有独立窗口显示工具栏。调试时仍由 VS Code 或 LLDB 控制执行。
+
 ## 安装与启动
 
 1. 安装可用的 `lldb-dap`、Clang 和 `ld.lld`。可通过 `lldbDap`、`clang` 配置路径，也可使用 PATH。模板的 `toolchain.local.json` 中 `clang` 会被读取。
 2. Windows 的某些 LLDB 发行版还需要 Python 3.11。根目录运行 `python tools/bootstrap_debugger.py --prepare-python` 可明确下载并准备私有运行时；调试启动本身不联网安装依赖。也可配置 `lldbPython`，或在 `toolchain.local.json` 中设置 `lldb_python`。不修改系统环境变量。
 3. 根目录运行 `python debugger/pack_extension.py`。
-4. 在 VS Code 的扩展菜单选择“从 VSIX 安装”，选择 `debugger/dist/scratch-llvm-debugger-0.1.8.vsix`。
+4. 在 VS Code 的扩展菜单选择“从 VSIX 安装”，选择 `debugger/dist/scratch-llvm-debugger-0.1.10.vsix`。
 5. 打开 `template/`，选择 **Scratch: Debug** 并按 F5。预启动任务会生成 `build/debug/project.sb3` 和匹配的 `project.debug.json`。
 6. VS Code 内自动打开 sCr++ 舞台，无需在线编辑器或本地扩展授权。F5 关闭 TW 编译并在入口停住，Ctrl+F5 在同一舞台正常运行。
 

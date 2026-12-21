@@ -2,13 +2,14 @@
   "name": "debugger",
   "displayName": "Scratch LLVM Debugger",
   "description": "Run LLVM-to-Scratch projects in TurboWarp and debug their source with LLDB.",
-  "version": "0.1.8",
+  "version": "0.1.10",
   "publisher": "scratch-llvm",
   "engines": {"vscode": "^1.85.0"},
   "categories": ["Debuggers"],
   "main": "./extension.cjs",
   "activationEvents": ["onDebug"],
   "contributes": {
+    "commands": [{"command":"scratch-llvm.copyRuntimeURL","title":"sCr++: Copy Runtime WebSocket URL","enablement":"debugType == scratch-llvm"}],
     "debuggers": [{
       "type": "scratch-llvm",
       "label": "Scratch LLVM / TurboWarp",

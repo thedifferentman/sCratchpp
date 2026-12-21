@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Build, run, debug and manage exact-version sCr++ packages.
 
 Packages are data: this tool never executes package scripts. Python 3.11+.
@@ -24,7 +23,7 @@ from urllib.request import urlopen
 import zipfile
 
 DEFAULT_REGISTRY = "https://scrate.shapy.cn"
-VERSION = "0.2.0"
+VERSION = "0.2.3"
 MAX_FILES = 20000
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 256 * 1024 * 1024
@@ -79,9 +78,13 @@ def _immutable_write(path, data):
             os.unlink(temporary)
 
 
+def _valid_name(value):
+    return (isinstance(value, str) and NAME_RE.fullmatch(value) and not RESERVED_RE.fullmatch(value)
+            and value == value.lower() and not value.endswith("."))
+
+
 def _name(value):
-    if (not isinstance(value, str) or not NAME_RE.fullmatch(value) or RESERVED_RE.fullmatch(value)
-            or value != value.lower() or value.endswith(".")):
+    if not _valid_name(value):
         raise ValueError(f"Invalid package name: {value!r}")
     return value
 
@@ -601,11 +604,30 @@ def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog='scrate', description=__doc__)
     parser.add_argument("--version", action="version", version="scrate " + VERSION)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("install", "list", "pack"):
-        sub = commands.add_parser(command)
+    shell = commands.add_parser("shell-init", help="Print shell integration for automatic cd after new")
+    shell.add_argument("shell", choices=("powershell", "bash", "zsh"))
+    new = commands.add_parser("new", help="Create a C++ project in a new directory or the empty current directory")
+    new.add_argument("directory", type=Path, nargs="?", help="New directory (omit to initialize the empty current directory)")
+    output = new.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="Print project metadata for scripts")
+    output.add_argument("--print-directory", action="store_true", help="Print only the created project path")
+    new.add_argument("--name", help="Package name (default: lower-case directory name)")
+    new.add_argument("--example", choices=("pen", "console", "terminal"), default="pen")
+    for command, description in (("doctor", "Check compiler, SDK and optional player"),
+                                 ("inspect", "Summarize an SB3 without running it")):
+        sub = commands.add_parser(command, help=description)
+        sub.add_argument("--manifest", type=Path, default=Path("sCrpp.toml"))
+        sub.add_argument("--json", action="store_true", help="Machine-readable report")
+        if command == "inspect":
+            sub.add_argument("project", type=Path, nargs="?")
+            sub.add_argument("--debug", action="store_true", help="Inspect the project's Debug build")
+    for command, description in (("install", "Resolve dependencies and write scrate.lock"),
+                                 ("list", "Show packages from the lockfile"),
+                                 ("pack", "Write an immutable registry archive and index")):
+        sub = commands.add_parser(command, help=description)
         sub.add_argument("--manifest", type=Path, default=Path("sCrpp.toml"))
         if command == "pack":
             sub.add_argument("--output-dir", type=Path, default=Path("dist"))
@@ -617,8 +639,15 @@ def main(argv=None):
             sub.add_argument("--llvm-major", type=int)
             sub.add_argument("--target")
             sub.add_argument("--scrpp-abi")
-    for command in ("build", "run", "debug"):
-        sub = commands.add_parser(command)
+    for command, description in (("build", "Compile a project to Scratch 3"),
+                                 ("run", "Run with TurboWarp or the offline player"),
+                                 ("debug", "Start a source-level LLDB session")):
+        sub = commands.add_parser(command, help=description)
+        if command == "build":
+            sub.add_argument("-j", "--jobs", type=int, default=min(4, os.cpu_count() or 1),
+                             help="Parallel Clang processes (default: up to 4)")
+            sub.add_argument("--incremental", action="store_true", help="Cache bitcode using preprocessed sources")
+            sub.add_argument("-v", "--verbose", action="store_true", help="Print full tool commands")
         sub.add_argument("--manifest", type=Path, default=Path("sCrpp.toml"))
         sub.add_argument("--registry")
         sub.add_argument("--cache-dir", type=Path)
@@ -636,17 +665,47 @@ def main(argv=None):
             sub.add_argument("--debugger")
             sub.add_argument("--connect-timeout", type=int)
             if command == "run":
-                sub.add_argument("--turbowarp")
+                player = sub.add_mutually_exclusive_group()
+                player.add_argument("--turbowarp")
+                player.add_argument("--local", action="store_true", help="Use the bundled offline browser player")
             else:
                 sub.add_argument("--lldb-dap")
                 sub.add_argument("--lldb-python")
                 sub.add_argument("--command", action="append", default=[], dest="debug_commands")
     args = parser.parse_args(argv)
     try:
-        if args.command == "build":
+        if args.command == "shell-init":
+            from scrate_project import shell_init
+            if hasattr(sys.stdout, "reconfigure"):
+                sys.stdout.reconfigure(newline="\n")
+            print(shell_init(args.shell))
+        elif args.command == "new":
+            from scrate_project import create_project
+            in_place = args.directory is None
+            directory = Path.cwd() if in_place else args.directory.expanduser().absolute()
+            name = args.name
+            if name is None:
+                name = directory.name.lower()
+                if in_place and not _valid_name(name):
+                    name = "project"
+            create_project(directory, _name(name), args.example, in_place=in_place)
+            if args.json:
+                print(json.dumps(dict(name=name, directory=str(directory), in_place=in_place)))
+            elif args.print_directory:
+                print(directory)
+            else:
+                print(f"Created {name} in {directory}")
+                if not in_place:
+                    print(f'  cd "{directory}"')
+                print("  scrate build\n  scrate run --local --no-build")
+        elif args.command in ("doctor", "inspect"):
+            from scrate_project import report
+            return report(args.command, args)
+        elif args.command == "build":
             from scrate_build import build_project
             build_project(args.manifest, debug=args.debug, offline=args.offline, locked=args.locked,
-                          registry=args.registry, cache_dir=args.cache_dir)
+                          registry=args.registry, cache_dir=args.cache_dir, jobs=args.jobs, verbose=args.verbose,
+                          incremental=args.incremental)
         elif args.command in ("run", "debug"):
             from scrate_run import launch_project
             return launch_project(args.manifest, debug=args.command == "debug",
@@ -655,6 +714,7 @@ def main(argv=None):
                                   cache_dir=args.cache_dir, no_build=args.no_build, dap=args.dap,
                                   no_open=args.no_open, node=args.node, debugger=args.debugger,
                                   connect_timeout=args.connect_timeout,
+                                  local=getattr(args, "local", False),
                                   turbowarp=getattr(args, "turbowarp", None),
                                   lldb_dap=getattr(args, "lldb_dap", None),
                                   lldb_python=getattr(args, "lldb_python", None),
@@ -688,7 +748,3 @@ def main(argv=None):
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
         print(f"scrate: {exc}", file=sys.stderr)
         return 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())

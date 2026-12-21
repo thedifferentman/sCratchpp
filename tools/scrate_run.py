@@ -22,6 +22,15 @@ def executable(value, root, default=None):
     return found
 
 
+def stream_host(info):
+    root = info["root"]
+    override = os.environ.get("SCRPP_IO_HOST")
+    if override:
+        return executable(override, root)
+    compiler = Path(executable(info.get("compiler"), root, "scratch-llvm"))
+    return executable(compiler.with_name("scratch-io" + compiler.suffix), root)
+
+
 def debugger_entry(info, explicit=None):
     root, config = Path(info["root"]), info["config"]
     configured = explicit or os.environ.get("SCRATE_DEBUGGER") or config.get("debugger")
@@ -52,8 +61,10 @@ def debugger_entry(info, explicit=None):
 def launch_project(manifest, *, debug=False, debug_build=False, offline=False, locked=False, registry=None,
                    cache_dir=None, no_build=False, dap=False, no_open=False, node=None,
                    debugger=None, turbowarp=None, lldb_dap=None, lldb_python=None,
-                   connect_timeout=None, commands=()):
+                   connect_timeout=None, commands=(), local=False):
     from scrate_build import build_project, project_info
+    if local and (dap or debug or turbowarp):
+        raise ValueError("--local is only available for standalone run without --turbowarp")
     if dap and not no_build:
         raise ValueError("DAP mode requires --no-build; run scrate build --debug first")
     if dap and (no_open or commands):
@@ -91,7 +102,9 @@ def launch_project(manifest, *, debug=False, debug_build=False, offline=False, l
         else:
             command += [str(entry), "--run", str(project)]
             desktop = turbowarp or config.get("turbowarp")
-            if desktop and not no_open:
+            if local:
+                command += ["--local"]
+            elif desktop and not no_open:
                 command += ["--turbowarp", executable(desktop, root)]
         if no_open:
             command += ["--no-open"]
@@ -110,7 +123,12 @@ def launch_project(manifest, *, debug=False, debug_build=False, offline=False, l
     # Inherit streams unchanged: DAP stdout must contain protocol frames only.
     # Explicit streams put redirected handles in Windows' child handle list.
     # With close_fds=True, implicit inheritance can lose VS Code's DAP pipes.
-    child = subprocess.Popen(command, cwd=root, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
+    env = os.environ.copy()
+    try:
+        env["SCRPP_IO_HOST"] = stream_host(info)
+    except ValueError:
+        pass  # No-build sessions may use a separate debugger installation.
+    child = subprocess.Popen(command, cwd=root, env=env, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
                              creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
     try:
         result = child.wait()

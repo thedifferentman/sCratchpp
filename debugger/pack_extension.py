@@ -20,7 +20,7 @@ def main():
  <Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/></Assets>
 </PackageManifest>'''
     content_types = '''<?xml version="1.0" encoding="utf-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="html" ContentType="text/html"/><Default Extension="css" ContentType="text/css"/><Default Extension="json" ContentType="application/json"/><Default Extension="cjs" ContentType="application/javascript"/><Default Extension="js" ContentType="application/javascript"/><Default Extension="md" ContentType="text/markdown"/><Default Extension="vsixmanifest" ContentType="text/xml"/><Default Extension="py" ContentType="text/plain"/><Default Extension="txt" ContentType="text/plain"/></Types>'''
-    required = ['scratch-debug.cjs', 'llvmdbg.cjs', 'websocket.cjs', 'engine.js']
+    required = ['scratch-debug.cjs', 'llvmdbg.cjs', 'websocket.cjs', 'engine.js', 'runtime.js', 'terminal.cjs']
     required += ['player/index.html', 'player/player.js', 'player/player.css', 'player/pen-resolution.js', 'player/vendor/scaffolding-with-music.js']
     for name in required:
         if not (ROOT / name).is_file():

@@ -341,8 +341,8 @@ def prepare_resources(manifest, output_dir):
         label = f"costumes[{index}]"
         if not isinstance(item, dict) or not isinstance(item.get("file"), str) or not item["file"]:
             raise ValueError(f"{label}.file must name a PNG or SVG file")
-        if set(item) - {"file", "name", "size", "center"}:
-            raise ValueError(f"Unknown {label} fields: {', '.join(sorted(set(item) - {'file', 'name', 'size', 'center'}))}")
+        if set(item) - {"file", "name", "size", "center", "bitmap"}:
+            raise ValueError(f"Unknown {label} fields: {', '.join(sorted(set(item) - {'file', 'name', 'size', 'center', 'bitmap'}))}")
         # Use forward slash semantics consistently even when a manifest originated on Windows.
         spelling = item["file"].replace("\\", "/")
         relative = Path(spelling)
@@ -353,16 +353,26 @@ def prepare_resources(manifest, output_dir):
         names.add(name)
         size = _pair(item["size"], label + ".size", True) if "size" in item else None
         center = _pair(item["center"], label + ".center") if "center" in item else None
+        bitmap = item.get("bitmap", False)
+        if not isinstance(bitmap, bool):
+            raise ValueError(f"{label}.bitmap must be a boolean")
+        if bitmap and (size is not None or source.suffix.lower() != ".png"):
+            raise ValueError(f"{label}.bitmap requires a PNG without a size override")
         try:
-            data, logical = _costume(source, size)
+            if bitmap:
+                data = source.read_bytes()
+                logical = _png_size(data)
+            else:
+                data, logical = _costume(source, size)
         except (OSError, ValueError) as exc:
             raise ValueError(f"{label} ({item['file']}): {exc}") from exc
         center = center or (logical[0] / 2, logical[1] / 2)
         digest = hashlib.md5(data).hexdigest()
-        filename = digest + ".svg"
+        fmt = "png" if bitmap else "svg"
+        filename = digest + "." + fmt
         assets[filename] = data
         costumes.append({"name": name, "assetId": digest, "md5ext": filename,
-                         "dataFormat": "svg", "bitmapResolution": 1,
+                         "dataFormat": fmt, "bitmapResolution": 2 if bitmap else 1,
                          "rotationCenterX": center[0], "rotationCenterY": center[1],
                          "path": "assets/" + filename})
     lists = _lists(config, manifest, package)

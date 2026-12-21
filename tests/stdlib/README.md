@@ -42,9 +42,11 @@ global/local-static
 initialization, destructor/atexit ordering, immediate and quick exit, terminal
 error paths, DSO-filtered/reentrant finalization, allocation overrides, and
 representative containers, algorithms and ownership utilities.
-This is integration coverage for the no-exceptions target profile, not a claim
-of complete C++ standard conformance. Exception-raising operations are tested as
-terminal failures in this profile.
+The default profile tests terminal failures. The `exceptions_*` fixtures
+select the matching exception-enabled bitcode with RTTI disabled. They cover
+cleanup and propagation across direct and indirect calls, rethrow, nested
+handlers, standard exceptions, saved exceptions, termination, static
+initialization retry, dynamic stack allocation and heap exhaustion.
 
 The current no-exceptions SDK requires a matching nothrow allocation replacement
 when code combines a custom throwing allocation function with nothrow allocation.
@@ -58,3 +60,11 @@ hashes and diagnostics are retained under `tests/.tmp/stdlib` by default.
 The integration harness uses --whole-program and the SDK's memory_bytes recommendation,
 matching scrate final linking. With the enlarged locale/stream SDK, conservative linking
 without pruning may retain unsupported regional facets and unused conversion tables.
+
+The math and random fixtures cover the SDK entry points, complex ABI helpers,
+seeded engines, distributions and random_device. Calendar and time_io test
+UTC conversion, ISO weeks and narrow C locale facets. The clocks fixture
+requires time to advance inside a bounded warp loop without yielding and rejects native
+timer or wait blocks in the generated project. The scan fixtures exercise
+string input without a console, FILE lookahead with one-byte reads, numeric
+conversions, scansets, suppression, field lengths and inttypes formats.

@@ -3,14 +3,16 @@ import argparse,json,pathlib,subprocess,sys,time
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
 from build_stdlib import compiler_flags
+from scrate_build import RELEASE_PASSES
 p=argparse.ArgumentParser()
 p.add_argument('--compiler',required=True);p.add_argument('--clang',required=True);p.add_argument('--sdk',required=True)
 p.add_argument('--node',default='node');p.add_argument('--vm',choices=['both','scratch','turbowarp'],default='both')
 p.add_argument('--timeout',type=int,default=600000)
 p.add_argument('--check-missing-only', action='store_true')
+p.add_argument('--passes', default=RELEASE_PASSES)
 p.add_argument('--output-dir',default=str(ROOT/'build/validation/iostream'))
 a=p.parse_args();out=pathlib.Path(a.output_dir).resolve();out.mkdir(parents=True,exist_ok=True)
-report={'passed':False,'runs':[]}
+report={'passed':False,'passes':a.passes,'runs':[]}
 def run(args,timeout=180):
  r=subprocess.run([str(x) for x in args],cwd=ROOT,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=timeout)
  if r.returncode:raise RuntimeError(r.stderr[-4000:] or r.stdout[-4000:])
@@ -21,7 +23,7 @@ try:
  missing.write_text('#include <iostream>\nint main(){std::cout << "hello";}\n',encoding='utf-8')
  run([clang,*compiler_flags(clang,sdk),'-std=c++17','-O1','-emit-llvm','-c',missing,'-o',out/'missing-adapter.bc'])
  absent=subprocess.run([str(pathlib.Path(a.compiler).resolve()),str(out/'missing-adapter.bc'),str(sdk/'lib/scratch-stdlib.bc'),
-     '--whole-program','--memory','200000','-o',str(out/'missing-adapter.sb3')],capture_output=True,text=True,encoding='utf-8',timeout=120)
+     '--whole-program','--passes',a.passes,'--memory','200000','-o',str(out/'missing-adapter.sb3')],capture_output=True,text=True,encoding='utf-8',timeout=120)
  if absent.returncode==0 or 'terminal adapter is missing' not in absent.stderr:
   raise RuntimeError('Missing terminal must fail clearly: '+absent.stderr[-2000:])
  report['missingAdapterRejected']=True
@@ -33,7 +35,7 @@ try:
  print('Compiling iostream fixture',flush=True)
  run([clang,*compiler_flags(clang,sdk),'-std=c++17','-O2','-emit-llvm','-c',ROOT/'tests/iostream.cpp','-o',out/'test.bc'])
  print('Lowering iostream fixture',flush=True)
- run([pathlib.Path(a.compiler).resolve(),out/'test.bc',sdk/'lib/scratch-stdlib.bc','--whole-program','--passes','default<O2>','--memory','200000','-o',out/'test.sb3'])
+ run([pathlib.Path(a.compiler).resolve(),out/'test.bc',sdk/'lib/scratch-stdlib.bc','--whole-program','--passes',a.passes,'--memory','200000','-o',out/'test.sb3'])
  for vm in (['turbowarp','scratch'] if a.vm=='both' else [a.vm]):
   print('Running '+vm,flush=True)
   data=json.loads(run([a.node,ROOT/'tests/vm_runner.cjs',out/'test.sb3','--vm',vm,'--timeout',a.timeout,'--list-limit','4'],a.timeout//1000+45))

@@ -133,7 +133,14 @@ class TerminalDebugger extends EventEmitter {
     }
     onEvent(event, body) {
         if (this.closed) return;
-        if (event === 'output') this.write(body.output || '');
+        if (event === 'scrppTerminal') {
+            if(body.text)this.write(body.text);
+            if(body.read===false)this.readingInput=false;
+            if(body.read) {
+                this.readingInput=!!this.rl;
+                if(!this.rl)void this.request('scrppInput',{text:null});
+            }
+        } else if (event === 'output') this.write(body.output || '');
         else if (event === 'initialized') this.initialized = true;
         else if (event === 'continued') this.state = 'running';
         else if (event === 'stopped') {
@@ -188,6 +195,7 @@ class TerminalDebugger extends EventEmitter {
             await this.request('configurationDone');
             await launch;
             this.ready = true;
+            if(this.adapter.bridge?.runtimeURL)this.write('Runtime API: '+this.adapter.bridge.runtimeURL+'\n');
             await this.waitFor(() => this.stopSerial > 0 || this.state === 'terminated');
             await this.eventWork;
             if (this.closed) return;
@@ -203,6 +211,11 @@ class TerminalDebugger extends EventEmitter {
         } catch (error) { if (!this.closed) this.fail(error); }
     }
     submit(line) {
+        if(this.readingInput && this.state!=='stopped'){
+            this.readingInput=false;
+            void this.request('scrppInput',{text:line+'\n'}).catch(error=>this.fail(error));
+            return;
+        }
         if (/^(?:quit|q|exit)\s*$/.test(line.trim())) { this.close(); return; }
         this.commandQueue = this.commandQueue.then(() => this.execute(line)).catch(error => {
             if (!this.closed) { this.write(`Error: ${error.message}\n`); this.prompt(); }

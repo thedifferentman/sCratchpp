@@ -20,6 +20,35 @@
             "group": "build",
             "problemMatcher": ["$gcc"],
             "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+        },
+        {
+            "label": "Scratch: Check toolchain",
+            "type": "process",
+            "command": "scrate",
+            "args": ["doctor"],
+            "problemMatcher": []
+        },
+        {
+            "label": "Scratch: Incremental build",
+            "type": "process",
+            "command": "scrate",
+            "args": ["build", "--incremental"],
+            "group": "build",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "Scratch: Inspect .sb3",
+            "type": "process",
+            "command": "scrate",
+            "args": ["inspect"],
+            "problemMatcher": []
+        },
+        {
+            "label": "Scratch: Run locally",
+            "type": "process",
+            "command": "scrate",
+            "args": ["run", "--local"],
+            "problemMatcher": ["$gcc"]
         }
     ]
 }

@@ -40,6 +40,10 @@ resources = ["../shared/sCrpp.toml"]
 - The final Scratch costume name is `package::name`, for example `game::idle`.
   Both names may contain Unicode, but must be nonempty and contain neither `::`
   nor control characters. Duplicate full names are errors.
+- `bitmap = true` keeps the original PNG as a native Scratch bitmap for
+  nearest-neighbor sampling. Its bitmapResolution is 2. Specify the center in
+  source pixels and omit size. At 100% each two pixels span one stage unit.
+  By default PNGs retain the SVG wrapper.
 - `size = [width, height]` sets positive logical display dimensions. It does not
   discard or resample the PNG's source pixels.
 - `center = [x, y]` sets the rotation center in final logical costume coordinates;
@@ -181,7 +185,7 @@ data and event descriptions, not executable source paths or automatic callbacks.
 
 ## PNG and SVG behavior
 
-PNG files are wrapped in SVG containing a Base64-encoded copy of the **original
+By default PNG files are wrapped in SVG containing a Base64-encoded copy of the **original
 PNG bytes**. For example, a 1920 x 1080 PNG with `size = [480, 270]` displays in a
 480 x 270 logical viewport while retaining all source pixels in the SB3. Without
 `size`, one source pixel corresponds to one logical unit. Images are never
@@ -209,9 +213,8 @@ SVG sanitizer. PNG headers/chunk checksums and SVG XML/geometry are validated
 before writing a prepared pack. The browser remains responsible for rendering
 valid image data.
 
-All prepared costumes have `dataFormat = "svg"` and `bitmapResolution = 1`.
-Rotation centers therefore always use logical SVG units, avoiding bitmap
-resolution conversions. Actual stamp resolution still depends on the host's pen
+By default prepared costumes have `dataFormat = "svg"` and `bitmapResolution = 1`.
+In this mode rotation centers use logical SVG units. Native bitmaps use source pixels. Actual stamp resolution still depends on the host's pen
 layer; retaining source pixels does not enable TurboWarp's high-quality pen mode
 in original Scratch.
 
@@ -232,7 +235,7 @@ The output is portable and contains no references to the original source paths:
 build/resources/game/
   resources.json
   assets/
-    <md5>.svg
+    <md5>.svg or <md5>.png
 ```
 
 `resources.json` contains `schemaVersion: 1`, a `package` name, `costumes`,
@@ -240,7 +243,7 @@ build/resources/game/
 boolean `readonly`; events contain validated input collector configurations.
 The compiler also accepts older prepared packs without `lists` or `events`.
 Each costume contains standard SB3 costume metadata plus a relative `path` to its
-SVG. Identical prepared image bytes share one file, even when names or rotation
+SVG or PNG. Identical prepared image bytes share one file, even when names or rotation
 centers differ. XML normalization can change SVG file bytes; the digest identifies
 the prepared asset rather than the source file.
 
@@ -251,7 +254,7 @@ scratch-llvm main.bc --resources build/resources/game/resources.json -o project.
 ```
 
 Repeat `--resources` to link multiple packs. Files are stored under their standard
-`<md5>.svg` names in the SB3 root and registered in `Program.costumes`; the prepared
+`<md5>.svg` or `<md5>.png` names in the SB3 root and registered in `Program.costumes`; the prepared
 pack's `assets/` directory is an intermediate layout only. No resource tree
 shaking is performed: all explicitly declared costumes are packaged.
 

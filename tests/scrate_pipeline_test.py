@@ -24,6 +24,8 @@ import tomllib
 import zipfile
 import zlib
 
+from scrate_cli import SCRATE
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from toolchain import resolve_clang, resolve_executable
@@ -190,7 +192,7 @@ def main():
                 (dest / "toolchain.local.json").write_text(json.dumps({
                     "clang": clang, "scratch_llvm": compiler, "stdlib": str(sdk),
                     "resource_builder": str(ROOT / "tools/build_resources.py"),
-                    "scrate": str(ROOT / "tools/scrate.py"), "registry": registry_url,
+                    "registry": registry_url,
                     "package_cache": str(cache),
                 }, ensure_ascii=False, indent=2), encoding="utf-8")
                 return dest
@@ -266,7 +268,7 @@ def main():
                                   '#include <answer/answer.hpp>\n'
                                   'int main() { volatile int value = 11; return scrate_bitcode_answer(value); }\n',
                                   '\n[dependencies]\nanswer = "0.1.0"\n')
-            result = execute([sys.executable, ROOT / "tools/scrate.py", "build", "--manifest",
+            result = execute([*SCRATE, "build", "--manifest",
                               precompiled / "sCrpp.toml"], "precompiled-registry")
             bitcode_lock = json.loads((precompiled / "scrate.lock").read_text(encoding="utf-8"))
             require(len(bitcode_lock["packages"]) == 1 and bitcode_lock["packages"][0]["name"] == "answer",
@@ -297,7 +299,7 @@ def main():
             lock_bytes = None
             for debug in (False, True):
                 label = "registry-debug" if debug else "registry-release"
-                execute([sys.executable, ROOT / "tools/scrate.py", "build", "--manifest",
+                execute([*SCRATE, "build", "--manifest",
                          remote / "sCrpp.toml", *(["--debug", "--locked"] if debug else [])], label)
                 current_lock = (remote / "scrate.lock").read_bytes()
                 if lock_bytes is not None:
@@ -317,7 +319,7 @@ def main():
             thread.join(timeout=5)
             for debug in (False, True):
                 label = "offline-debug" if debug else "offline-release"
-                execute([sys.executable, ROOT / "tools/scrate.py", "build", "--manifest",
+                execute([*SCRATE, "build", "--manifest",
                          remote / "sCrpp.toml", "--offline", "--locked",
                          *(["--debug"] if debug else [])], label)
                 require((remote / "scrate.lock").read_bytes() == lock_bytes, "Offline rebuild changed lock bytes")
@@ -327,14 +329,14 @@ def main():
             require(not (bare / "build.py").exists(), "Bare project must not need build.py")
             for debug in (False, True):
                 label = "no-dependencies-debug" if debug else "no-dependencies-release"
-                execute([sys.executable, ROOT / "tools/scrate.py", "build", "--manifest",
+                execute([*SCRATE, "build", "--manifest",
                          bare / "sCrpp.toml", "--offline", *(["--debug"] if debug else [])], label)
                 inspect_build(bare, label, debug, False, 73, cache)
 
             local_dependency = json.dumps(str(ROOT / "include/console"), ensure_ascii=False)
             local = project("local-checkout", CONSOLE_SOURCE,
                             '\n[dependencies]\nconsole = { version = "0.3.0", path = ' + local_dependency + ' }\n')
-            execute([sys.executable, ROOT / "tools/scrate.py", "build", "--manifest",
+            execute([*SCRATE, "build", "--manifest",
                      local / "sCrpp.toml", "--offline"], "local-checkout")
             inspect_build(local, "local-checkout", False, True, 81, ROOT / "include")
             require(requests == report["registryRequests"], "Offline/local/no-dependency builds contacted the registry")

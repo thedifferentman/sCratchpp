@@ -87,3 +87,50 @@ test('embedded player uses an ephemeral port, token-scoped offline assets and or
     assert.deepEqual(await (await fetch(new URL('settings.json',base))).json(),{noDebug:true});
     bridge.close();
 });
+
+test('standalone local run opts into controls without opening an external editor', async t => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'scrpp-local-'));
+    const project = path.join(directory, 'local.sb3');
+    fs.writeFileSync(project, archive('{"targets":[]}'));
+    const bridge = new Bridge({project, noDebug: true, embeddedPlayer: true, local: true}, () => {});
+    t.after(() => {
+        bridge.close();
+        fs.unlinkSync(project);
+        fs.rmdirSync(directory);
+    });
+    await bridge.listen();
+    const settings = await fetch(new URL('settings.json', bridge.url));
+    assert.deepEqual(await settings.json(), {noDebug: true, local: true});
+    const page = await fetch(bridge.url);
+    const client=new WebSocket(bridge.runtimeURL);
+    await once(client,'open');
+    const reply=once(client,'message');
+    client.send(JSON.stringify({id:1,method:'continue'}));
+    assert.match(JSON.parse((await reply)[0].data).error,/Unsupported runtime/);
+    client.close();
+    assert.equal((await fetch(new URL('runtime.js',bridge.url))).status,200);
+    assert.match(page.headers.get('content-security-policy'), /font-src data:;/);
+    assert.match(await page.text(), /player.js/);
+});
+
+test('runtime data access resolves by id, preserves list identity and enforces ranges',()=>{
+    const {createRuntime}=require('../runtime.js');
+    const a=[1,2,3],variables={s:{name:'x',type:'',value:1},l:{name:'x',type:'list',value:a},
+        m:{name:'__scl_memory',type:'list',value:[0,1,2,3]}};
+    let response;
+    const runtime=createRuntime({runtime:{targets:[{id:'p',variables}]}},r=>{response=r.result;});
+    const api=(method,arg)=>{assert(runtime.handle({id:1,method:'runtime.'+method,args:[arg]}));return response;};
+    assert.equal(api('list').length,3);
+    assert.throws(()=>api('read',{name:'x'}),/ambiguous/);
+    assert.throws(()=>api('write',{id:'s',value:{}}),/Invalid/);
+    assert.equal(api('write',{target:'p',id:'s',value:'hello'}),'hello');
+    assert.equal(api('write',{id:'l',offset:1,deleteCount:1,value:['a','b']}),4);
+    assert.equal(variables.l.value,a);
+    assert.deepEqual(a,[1,'a','b',3]);
+    assert.throws(()=>api('read',{id:'l',offset:-1}),/range/);
+    assert.throws(()=>api('write',{id:'m',value:[256]}),/byte/);
+    assert.throws(()=>api('write',{id:'m',deleteCount:1,value:[]}),/byte/);
+    assert.deepEqual(api('read',{id:'m'}),[0,1,2,3]);
+    assert.equal(runtime.handle({method:'readMemory'}),false);
+    runtime.dispose();
+});

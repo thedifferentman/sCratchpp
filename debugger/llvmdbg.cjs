@@ -6,6 +6,9 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const {spawn} = require('node:child_process');
 const {upgrade} = require('./websocket.cjs');
+const {createRuntime} = require('./runtime.js');
+const {Terminal} = require('./terminal.cjs');
+const runtimeMethods = new Set(['runtime.list','runtime.read','runtime.write']);
 
 function openExternal(target, executable) {
     return new Promise((resolve, reject) => {
@@ -41,6 +44,8 @@ function projectChecksum(zip) {
 class Bridge {
     constructor(args, onEvent) {
         this.args = args; this.onEvent = onEvent; this.token = crypto.randomBytes(24).toString('hex');
+        this.clients = new Set();
+        this.terminal = new Terminal(body=>this.peer?.send({event:'scrppIOResult',body}), onEvent, args.cli);
         this.pending = new Map(); this.nextId = 1; this.closed = false;
         this.project = fs.readFileSync(path.resolve(args.project));
         this.map = args.noDebug ? null : JSON.parse(fs.readFileSync(path.resolve(args.debugMap || args.project.replace(/\.sb3$/i, '.debug.json')), 'utf8'));
@@ -69,15 +74,18 @@ class Bridge {
             if (this.args.embeddedPlayer && playerFiles[relative]) {
                 const [file,type]=playerFiles[relative];
                 res.setHeader('Content-Type',type);
-                res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:"+port+" blob: data:; worker-src 'self' blob:;");
+                res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src data:; connect-src 'self' ws://127.0.0.1:"+port+" blob: data:; worker-src 'self' blob:;");
                 res.end(fs.readFileSync(path.join(__dirname,'player',file))); return;
             }
             if (this.args.embeddedPlayer && relative==='settings.json') {
                 res.setHeader('Content-Type','application/json');
-                res.end(JSON.stringify({noDebug:!!this.args.noDebug}));return;
+                const settings = {noDebug: !!this.args.noDebug};
+                if (this.args.local) settings.local = true;
+                res.end(JSON.stringify(settings));
+                return;
             }
-            if (this.args.embeddedPlayer && relative==='engine.js') {
-                res.setHeader('Content-Type','application/javascript');res.end(fs.readFileSync(path.join(__dirname,'engine.js')));return;
+            if (this.args.embeddedPlayer && (relative==='engine.js' || relative==='runtime.js')) {
+                res.setHeader('Content-Type','application/javascript');res.end(fs.readFileSync(path.join(__dirname,relative)));return;
             }
             if (resource === `/${this.token}/project.sb3`) { res.setHeader('Content-Type', 'application/octet-stream'); res.end(this.project); }
             else if (resource === `/${this.token}/debug.json`) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(this.map)); }
@@ -85,14 +93,38 @@ class Bridge {
                 res.setHeader('Content-Type', 'application/javascript');
                 const settings = {base: `http://localhost:${port}/${this.token}`, socket: `ws://localhost:${port}/${this.token}/socket`, noDebug: !!this.args.noDebug};
                 const engine = this.args.noDebug ? '' : fs.readFileSync(path.join(__dirname, 'engine.js'), 'utf8');
-                res.end(engine + '\n;(' + browserBridge.toString() + ')(Scratch, ' + JSON.stringify(settings) + ', ' + waitForCostumeImages.toString() + ');\n');
+                res.end(engine + '\n;(' + browserBridge.toString() + ')(Scratch, ' + JSON.stringify(settings) + ', ' + waitForCostumeImages.toString() + ', ' + createRuntime.toString() + ');\n');
             } else { res.writeHead(404); res.end('Not found'); }
         });
         this.server.on('upgrade', (req, socket, head) => {
+            // External clients only get the data API, never the debug or
+            // terminal control channel. Restrict this endpoint to local tools.
+            if (req.url === `/${this.token}/runtime` && !req.headers.origin && !this.closed) {
+                const client=upgrade(req,socket,head);
+                if(!client)return;
+                this.clients.add(client);
+                client.on('close',()=>this.clients.delete(client));
+                client.on('fault',()=>client.close());
+                client.on('message',async msg=>{
+                    const id=msg?.id;
+                    try {
+                        if(!runtimeMethods.has(msg?.method)) throw Error('Unsupported runtime operation');
+                        const result=await this.request(msg.method,msg.args?.[0]);
+                        client.send({id,result});
+                    } catch(error) { client.send({id,error:error.message}); }
+                });
+                return;
+            }
             if (req.url !== `/${this.token}/socket` || (req.headers.origin && !allowedOrigins.has(req.headers.origin)) || this.peer) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
             this.peer = upgrade(req, socket, head); if (!this.peer) return;
             this.peer.on('message', msg => {
-                if (msg.event === 'ready') { clearTimeout(this.timer); this.readyResolve(); }
+                if (msg.event === 'scrppIO') {
+                    if(Array.isArray(msg.body)) for(const command of msg.body)this.terminal.submit(command || {});
+                }
+                else if (msg.event === 'terminated' || msg.event === 'scrppRunStopped')
+                    this.terminal.finish(()=>this.onEvent(msg));
+                else if (msg.event === 'scrppReset') this.terminal.reset();
+                else if (msg.event === 'ready') { clearTimeout(this.timer); this.readyResolve(); }
                 else if (msg.event === 'error') { const error = new Error(msg.body?.message || 'TurboWarp bridge failed'); this.readyReject(error); this.onEvent({event: 'output', body: {category: 'stderr', output: error.message + '\n'}}); }
                 else if (msg.event) this.onEvent(msg);
                 else if (msg.id && this.pending.has(msg.id)) { const p = this.pending.get(msg.id); this.pending.delete(msg.id); clearTimeout(p.timer); msg.error ? p.reject(new Error(msg.error)) : p.resolve(msg.result); }
@@ -102,10 +134,11 @@ class Bridge {
         });
         await new Promise((resolve, reject) => { this.server.once('error', reject); this.server.listen(port, '127.0.0.1', resolve); });
         port=this.server.address().port;
+        this.runtimeURL = `ws://127.0.0.1:${port}/${this.token}/runtime`;
         if (this.args.embeddedPlayer) {
             allowedOrigins.add(`http://127.0.0.1:${port}`);
             this.url=`http://127.0.0.1:${port}/${this.token}/player.html`;
-            this.timer=setTimeout(()=>this.readyReject(new Error('VS Code player did not connect.')),this.args.connectTimeout||120000);
+            this.timer=setTimeout(()=>this.readyReject(new Error('Local player did not connect.')),this.args.connectTimeout||120000);
             this.onEvent({event:'scrppPlayer',body:{url:this.url}});
             return;
         }
@@ -129,6 +162,9 @@ class Bridge {
         if (this.closed) return; this.closed = true; clearTimeout(this.timer);
         this.readyReject(new Error('Debug session closed'));
         for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error('Debug session closed')); }
+        this.terminal.close();
+        for(const client of this.clients)client.close();
+        this.clients.clear();
         this.pending.clear(); this.peer?.close(); this.server?.close(); this.server?.closeAllConnections();
     }
 }
@@ -158,10 +194,10 @@ async function waitForCostumeImages(vm, timeout = 30000) {
     })));
 }
 
-function browserBridge(Scratch, settings, waitForCostumeImages) {
+function browserBridge(Scratch, settings, waitForCostumeImages, createRuntime) {
     if (!Scratch.extensions.unsandboxed || !Scratch.vm) throw new Error('LLVM debugger must load unsandboxed from http://localhost:8000/.');
     Scratch.extensions.register({getInfo: () => ({id: 'scratchllvmdebug', name: 'LLVM Debugger', blocks: []})});
-    const socket = new WebSocket(settings.socket); let engine;
+    const socket = new WebSocket(settings.socket); let engine, runtime;
     const send = value => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(value)); };
     socket.addEventListener('open', async () => {
         try {
@@ -177,6 +213,7 @@ function browserBridge(Scratch, settings, waitForCostumeImages) {
             ]);
             await vm.loadProject(project);
             await waitForCostumeImages(vm);
+            runtime = createRuntime(vm, send);
             if (!settings.noDebug) engine = globalThis.ScratchLLVMEngine.create(vm, map, send);
             send({event: 'ready'});
             if (settings.noDebug) vm.greenFlag();
@@ -186,12 +223,13 @@ function browserBridge(Scratch, settings, waitForCostumeImages) {
         let message;
         try {
             message = JSON.parse(event.data);
+            if(runtime?.handle(message))return;
             const allowed = ['getIRState', 'setIRBreakpoints', 'stepInstruction', 'terminate', 'setBreakpoints', 'start', 'continue', 'pause', 'next', 'stepIn', 'stepOut', 'stackTrace', 'scopes', 'variables', 'readMemory', 'evaluate', 'dispose'];
             if (!allowed.includes(message.method) || !engine || typeof engine[message.method] !== 'function') throw new Error('Unsupported debugger operation: ' + message.method);
             const result = await engine[message.method](...(message.args || [])); send({id: message.id, result});
         } catch (error) { send({id: message?.id, error: error.message || String(error)}); }
     });
-    socket.addEventListener('close', () => { if (engine) { Scratch.vm.stopAll(); engine.dispose(); } });
+    socket.addEventListener('close', () => { runtime?.dispose(); if (engine) { Scratch.vm.stopAll(); engine.dispose(); } });
 }
 
 class Adapter {
@@ -216,6 +254,9 @@ class Adapter {
     }
     async handle(req) {
         const a = req.arguments || {};
+        if (runtimeMethods.has(req.command)) return {result: await this.bridge.request(req.command,a)};
+        if (req.command === 'scrppInput') {this.bridge.terminal.feed(a.text); return {};}
+        if (req.command === 'scrppRuntimeURL') return {url:this.bridge.runtimeURL};
         switch (req.command) {
         case 'initialize': return {supportsConfigurationDoneRequest: true, supportsTerminateRequest: true, supportsReadMemoryRequest: true, supportsVariablePaging: true, supportsEvaluateForHovers: false, supportsRestartRequest: false};
         case 'launch': {
@@ -225,14 +266,10 @@ class Adapter {
             this.bridge = new Bridge(a, message => this.event(message.event, message.body));
             try {
                 await this.bridge.listen(); this.event('initialized'); await this.bridge.ready;
-                for (const [source, lines] of this.breakpoints) await this.bridge.request('setBreakpoints', source, lines);
                 this.ready = true;
-                if (a.noDebug) {
-                    // Embedded stages stay connected and visible until VS Code stops
-                    // the session or the user closes the panel, including after main returns.
-                    if (!a.embeddedPlayer) { this.bridge.close(); setImmediate(() => this.event('terminated')); }
-                    return {};
-                }
+                // The runtime API and terminal outlive main, until the player closes.
+                if (a.noDebug) return {};
+                for (const [source, lines] of this.breakpoints) await this.bridge.request('setBreakpoints', source, lines);
                 if (this.configured) await this.start();
                 return {};
             } catch (error) { this.bridge.close(); throw error; }
@@ -241,7 +278,7 @@ class Adapter {
             const source = a.source?.path; if (!source) throw new Error('Breakpoint source.path is required');
             if ((a.breakpoints || []).some(b => b.condition || b.hitCondition || b.logMessage)) throw new Error('Conditional, hit-count and log breakpoints are not supported yet');
             const lines = (a.breakpoints || []).map(b => b.line); this.breakpoints.set(source, lines);
-            const breakpoints = this.ready ? await this.bridge.request('setBreakpoints', source, lines) : lines.map(line => ({verified: false, line, message: 'Waiting for TurboWarp'}));
+            const breakpoints = this.ready && !this.args.noDebug ? await this.bridge.request('setBreakpoints', source, lines) : lines.map(line => ({verified: false, line, message: 'Waiting for TurboWarp'}));
             return {breakpoints};
         }
         case 'configurationDone': this.configured = true; if (this.ready && !this.args.noDebug) await this.start(); return {};
@@ -274,12 +311,13 @@ class Adapter {
 
 async function main(args) {
     if (!args.length || args[0] === '--dap') { new Adapter(); return; }
-    if (args[0] === '--help') { console.log('llvmdbg --dap\nllvmdbg --run project.sb3 [--turbowarp executable]\nllvmdbg --debug project.sb3 [--map project.debug.json] [--no-open]'); return; }
+    if (args[0] === '--help') { console.log('llvmdbg --dap\nllvmdbg --run project.sb3 [--local | --turbowarp executable] [--no-open]\nllvmdbg --debug project.sb3 [--map project.debug.json] [--no-open]'); return; }
     if (!['--run', '--debug'].includes(args[0]) || !args[1]) throw new Error('Use llvmdbg --help for usage');
-    const options = {project: args[1], noDebug: args[0] === '--run'};
+    const options = {project: args[1], cli:true, noDebug: args[0] === '--run'};
     for (let i = 2; i < args.length; i++) {
         if (args[i] === '--turbowarp') options.turbowarp = args[++i];
         else if (args[i] === '--map') options.debugMap = args[++i];
+        else if (args[i] === '--local' && options.noDebug) options.embeddedPlayer = options.local = true;
         else if (args[i] === '--no-open') options.noOpen = true;
         else if (args[i] === '--connect-timeout') {
             options.connectTimeout = Number(args[++i]);
@@ -288,13 +326,21 @@ async function main(args) {
         }
         else throw new Error('Unknown option: ' + args[i]);
     }
+    if (options.embeddedPlayer && options.turbowarp) throw new Error('Choose either --local or --turbowarp');
     if (options.noDebug && options.turbowarp) return openExternal(path.resolve(options.project), options.turbowarp);
-    const bridge = new Bridge(options, msg => { if (msg.event === 'output') process.stderr.write(msg.body.output); else process.stderr.write(JSON.stringify(msg) + '\n'); });
+    const bridge = new Bridge(options, msg => {
+        if (msg.event === 'output') process.stderr.write(msg.body.output);
+        else if (msg.event === 'scrppPlayer') console.error('Local player: ' + msg.body.url);
+        else if (!['ready','scrppRunStopped'].includes(msg.event)) process.stderr.write(JSON.stringify(msg) + '\n');
+    });
     const stop = () => { bridge.close(); process.stdin.pause(); process.stdin.unref?.(); };
     process.once('SIGINT', stop); process.once('SIGTERM', stop);
     if (process.platform === 'win32') process.once('SIGBREAK', stop);
     try {
-        await bridge.listen(); await bridge.ready;
+        await bridge.listen();
+        console.error('Runtime API: ' + bridge.runtimeURL);
+        if (options.embeddedPlayer && !options.noOpen) await openExternal(bridge.url);
+        await bridge.ready;
         if (!options.noDebug) { console.error('Standalone debug smoke mode: stopping at entry. Use the VS Code launch configuration for interactive controls.'); await bridge.request('start', {stopOnEntry: true}); }
     } catch (error) { bridge.close(); throw error; }
 }

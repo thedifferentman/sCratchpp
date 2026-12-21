@@ -22,6 +22,24 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import scrate
+import scrate_build
+
+
+class NumericModeTests(unittest.TestCase):
+    def test_build_modes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sCrpp.toml"
+            for debug in (False, True):
+                path.write_text("[build]\n", encoding="utf-8")
+                self.assertEqual(scrate_build.project_info(path, debug)["numeric_modes"], [])
+                path.write_text('[build]\ninteger_mode="fast"\nfloat_mode="ultra"\n', encoding="utf-8")
+                self.assertEqual(scrate_build.project_info(path, debug)["numeric_modes"],
+                                 ["--integer-mode", "fast", "--float-mode", "ultra"])
+            for key in ("integer_mode", "float_mode"):
+                for bad in ('"unknown"', 'false', '123'):
+                    path.write_text(f"[build]\n{key}={bad}\n", encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, key):
+                        scrate_build.project_info(path)
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):

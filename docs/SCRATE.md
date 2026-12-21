@@ -3,14 +3,46 @@
 scrate 统一负责包管理、构建、运行和源码调试。默认仓库是
 `https://scrate.shapy.cn`，采用静态文件索引。客户端只下载文件；`pack` 只生成本地文件，没有上传命令。
 
-需要 Python 3.11+，运行时不依赖第三方 Python 包。可以直接使用：
+需要 Python 3.11+，运行时不依赖第三方 Python 包。在仓库根目录安装或更新命令，并将 Python 的脚本目录加入 PATH。
 
 ```sh
-python tools/scrate.py --help
+python -m pip install .
+scrate --help
 ```
 
-也可以在本仓库执行 `python -m pip install .`，之后使用 `scrate` 命令。
-CMake 安装同样提供 `scrate`；Windows 构建目录提供 `scrate.cmd`。
+## 创建项目与检查环境
+
+```sh
+scrate new spiral
+cd spiral  # 已启用自动切换目录时跳过这一步
+scrate doctor
+scrate build --offline
+scrate inspect
+scrate run --local --no-build
+```
+
+在空目录运行 `scrate new` 即可原地初始化。目录中已有文件或子目录时（包括隐藏项），命令会提示使用 `scrate new <目录名>`，不会覆盖已有内容。包名默认取小写目录名。原地创建时如果目录名不适合作包名，默认用 `project`，也可通过 `scrate new --name spiral` 指定。
+
+`scrate new spiral` 创建新目录。带空格或中文的目录可以使用 `scrate new "我的作品" --name spiral`。启用下方的终端集成后，只有创建成功才会进入新目录。直接运行可执行文件时仍会显示手动切换目录的命令。
+
+### 自动进入新目录
+
+外部进程无法改变父终端的目录。可以把 `scrate shell-init powershell` 输出的函数保存到 PowerShell 的 `$PROFILE.CurrentUserAllHosts`，然后新开终端。在当前会话中也可以直接加载：
+
+```powershell
+scrate shell-init powershell | Out-String | Invoke-Expression
+```
+
+Bash 或 Zsh 用户分别在 `~/.bashrc` 或 `~/.zshrc` 中添加 `eval "$(scrate shell-init bash)"` 或 `eval "$(scrate shell-init zsh)"`。集成函数调用 PATH 中的 pip 入口。脚本可用 `scrate new spiral --json` 读取项目元数据，或用 `--print-directory` 只获取路径。这两种输出模式都不会切换目录。
+
+### 示例项目
+默认示例用基础 SDK 中的 `scratch.hpp`。`--example terminal` 和 `--example console` 都读取两个整数，前者用命令行或 VS Code 终端，后者在舞台上输入。见[标准流](IOSTREAM.md)。
+所有示例都包含与 [template](../template/README.md) 一致的 VS Code 配置。打开工程根目录后，按 `Ctrl+Shift+B` 构建。
+
+`doctor` 按实际构建配置检查编译器、Clang 和 SDK，必需项失败时返回非零。
+Node 和播放器仅影响运行。它会调用项目配置的工具查询版本，请仅对可信项目执行。
+`inspect [文件.sb3]` 离线统计积木、变量、列表、造型、文件大小及项目 CRC32。
+省略文件时读取当前项目的 Release 产物，可用 `--debug` 选择调试版。两个命令均支持 `--json`。
 
 ## 构建、运行与调试
 
@@ -18,14 +50,25 @@ CMake 安装同样提供 `scrate`；Windows 构建目录提供 `scrate.cmd`。
 
 ```sh
 scrate build                         # Release 构建
+scrate build --incremental -j 4      # 并行编译，复用内容未变的 bitcode
 scrate build --debug                 # Debug 构建与源码映射
 scrate run                           # 构建后在 TurboWarp 中运行
 scrate debug                         # Debug 构建后启动真实 LLDB 终端调试
 scrate build --offline --locked
 ```
 
+`build` 默认并行度为 CPU 数与 4 的较小值，`-j 1` 可改为串行，`-v` 打印完整命令。
+可选的 `--incremental` 每次都让 Clang 预处理源码，结合编译参数、工具文件信息及 bitcode
+内容校验决定能否复用已有文件。资源和最终链接始终重新生成。第一次构建有额外的预处理成本。
+去掉该选项会重新编译全部单元。构建在临时目录完成打包，编译或链接失败后保留上次成功的
+SB3。此时 `--no-build` 会运行旧版本。
+
+`run --local` 通过本机随机端口打开随附的离线播放器，支持重跑、停止和全屏。
+加 `--no-open` 仅打印本地地址。关闭页面或按 Ctrl+C 结束。它需要 Node.js 20+，不需要 LLDB。
+`--local` 与桌面播放器选择和 DAP 模式互斥。播放器本身不访问公网，首次获取依赖可能仍需网络。
+
 模板直接使用已安装的 `scrate`，不再附带 `scrate.py` 或 `build.py`。请先安装命令并加入 PATH。
-工具开发时仍可从仓库根目录调用 `python tools/scrate.py build --manifest template/sCrpp.toml`。
+从仓库根目录调用 `scrate build --manifest template/sCrpp.toml`。
 
 `run` 和 `debug` 默认先构建，可用 `--no-build` 使用现有产物。
 `run --debug` 运行 Debug 产物，仍不启动 LLDB；需要调试时使用 `debug` 子命令。
@@ -41,7 +84,7 @@ scrate build --offline --locked
 `--command` 可重复传入命令，用于自动化调试；执行完这些命令后退出会话。
 
 VS Code 的 F5 仍使用 Scratch LLVM Debugger 扩展；模板预任务调用 scrate 构建，
-扩展 0.1.4 直接调用已安装的 scrate，通过 `scrate debug --dap --no-build` 启动协议后端。
+扩展直接调用已安装的 scrate，通过 `scrate debug --dap --no-build` 启动协议后端。
 `run --dap --no-build` 对应不启用 LLDB 的运行模式。DAP 的 stdout 只承载协议帧。
 
 项目可选构建配置：
@@ -52,10 +95,32 @@ source_dir = "src"
 include_dirs = ["include"]
 output_dir = "build"
 cpp_standard = "c++17"
+exceptions = false
+integer_mode = "strict"
+float_mode = "strict"
 ```
 
-默认构建 `src/**/*.cpp`。Debug 产物放在输出目录的 `debug/` 下。
+从 scrate 0.2.3 起，配合支持数值模式的新编译器，整数和浮点分别支持 `strict`、`fast`、`ultra`，省略时均为 `strict`。先试用 `float_mode = "fast"` 可以保留原有整数语义。需要位级复现、精确舍入或在外部直接查看字节时请保留严格模式。数值表示由最终链接阶段统一选择，适用于整个项目。修改清单后用 `scrate build` 更新锁文件。详见[数值运行时](SLOT_RUNTIME.md#数值运行时)。
+
+需要 `try`、`catch` 或标准库异常时，在项目的 `sCrpp.toml` 中将 `[build]` 下的 `exceptions` 设为 `true`。默认关闭以节省积木。scrate 为项目和源码依赖统一选择编译参数和对应的 SDK 运行库，Debug 和 Release 均生效。修改清单后首次构建请用 `scrate build` 更新锁文件。预编译依赖需要自行保证异常 ABI 一致。完整 RTTI、复杂继承匹配和跨语言异常互操作见[支持范围](../runtime/stdlib/README.md#异常处理)。
+
+默认构建 `src/**/*.cpp`。Release 使用 Clang `-Oz -fno-slp-vectorize` 编译项目源码、生成的源码及源码依赖，预编译 bitcode 保持原样。最终链接运行 `default<Oz>,mergefunc`，并保留 `--whole-program` 的前后裁剪。Debug 使用 `-O0 -g`，不传 `--passes`，产物放在输出目录的 `debug/` 下。
+
+升级时需要同时更新 scratch-llvm 和已安装的 scrate：重新构建并安装编译器；再运行 `python -m pip install .`。不需要修改每个模板的 tasks/launch。
 支持 C++17/20/23，输出目录必须位于项目内，不能通过链接逃逸；不执行包或项目的自定义构建脚本。
+
+### Shapes 在原版 Scratch 上的定位
+
+从 scrate 0.2.2 起，使用 Shapes 或通过 Nuklear 间接使用 Shapes 的项目可以关闭 TurboWarp 的“角色可穿过边缘”。更新本机 scrate 并重新构建 SB3 即可。原有 C++ 接口、字体模式和包版本都可以沿用。
+
+```toml
+[turbowarp]
+offscreen_sprites = false
+```
+
+`scratch::shapes::init()` 在画笔校准后尝试把 1×1 的小点缩到 50%。若被限制在 100%，后续移动就借用一个大正方形的边界，缩放时按目标大小选择造型，再切回实际图案。该过程只增加一个 SVG，图章不会印出这个辅助造型。画笔路径只在起笔前准备一次，连续文字在安全范围内仍会复用当前字页。运行中切换边缘限制后，再调用一次 `init()` 并重画。
+
+兼容范围以原版 480×360 舞台为准。仅 Shapes 绘制内部使用该方法。手写的移动和缩放积木仍服从运行器的设置。画笔本身的粗细限制、高清画笔开关和列表容量各自独立。参见[越界回归测试](../benchmark/shapes/README.md#角色移动和缩放限制)。
 
 ## 项目依赖
 
@@ -76,8 +141,8 @@ scrate build
 ```
 
 模板构建会自动解析包依赖，接入头文件、源码或 bitcode，以及图片、列表、事件等资源。
-Console 通过自己的清单依赖 Events 和 PTE，应用只需声明 Console。
-基础 SDK 继续自动提供 C++ 标准库和底层运行时；不再自动附带这三个包。
+Console 通过自己的清单依赖 Events、PTE 和 Triangle，应用只需声明 Console。
+基础 SDK 继续自动提供 C++ 标准库和底层运行时；可选包通过清单接入。
 
 第一版只接受精确的 `x.y.z` 版本，不解析 `^`、`~`、区间或 `latest`。
 一个依赖图内，同一个包只允许一个版本和来源；冲突及依赖循环会报告错误。
@@ -89,7 +154,7 @@ Console 通过自己的清单依赖 Events 和 PTE，应用只需声明 Console�
 console = { path = "../include/console", version = "0.3.0" }
 ```
 
-路径相对于声明它的清单。仓库内的模板采用该方式，因此不需要实际网站就能构建。
+路径相对于声明它的清单。默认模板使用注册表版本。改用路径依赖后，重新生成锁文件即可从本地源码构建。
 `version` 对本地依赖可省略；准备打包发布时必须填写，并与本地包的版本一致。
 
 ## 锁文件与离线构建
@@ -139,6 +204,7 @@ packages/pte/0.1.0/pte-0.1.0.zip
 ```sh
 scrate pack --manifest include/events/sCrpp.toml --output-dir build/scrate-registry
 scrate pack --manifest include/pte/sCrpp.toml --output-dir build/scrate-registry
+scrate pack --manifest include/triangle/sCrpp.toml --output-dir build/scrate-registry
 scrate pack --manifest include/console/sCrpp.toml --output-dir build/scrate-registry
 ```
 
@@ -173,15 +239,16 @@ include_dirs = ["include"]
 [toolchain]
 llvm_major = 22
 target = "x86_64-unknown-linux-gnu"
-scrpp_abi = "1"
+scrpp_abi = "2"
 ```
 
 三项 ABI 必须与消费方 SDK 一致。模板自动提供 SDK 信息；独立安装预编译包时使用
-`--llvm-major 22 --target x86_64-unknown-linux-gnu --scrpp-abi 1`。
+`--llvm-major 22 --target x86_64-unknown-linux-gnu --scrpp-abi 2`。
 第一版不在 scrate 中运行编译或安装脚本，源码编译仍由项目构建流程负责。
 
 ## 验证
 
+`tests/scrate_workflow_test.py` 检查项目创建、工具链诊断、头文件变更、缓存恢复、调试映射和失败后的产物保留。
 `tests/test_scrate.py` 验证解析、锁文件、缓存、版本冲突、ABI 和归档处理；
 `tests/scrate_pipeline_test.py` 使用本地 HTTP 仓库打包三个真实库，验证 Release/Debug、
 断网后的锁定构建、无依赖项目与本地路径依赖，并在原版 Scratch/TW 中执行。

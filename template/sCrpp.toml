@@ -9,9 +9,8 @@ version = "0.1.0"
 [[costumes]]
 file = "marker.svg"
 
-# Console 0.3.0 provides iostream and local cell erasure (requires SDK ABI 2).
+# Leave empty for host terminal I/O. Add console to use the on-stage terminal.
 [dependencies]
-console = "0.3.0"
 
 [turbowarp]
 framerate = 60 # Numeric; 0 follows display refresh rate, maximum 250.

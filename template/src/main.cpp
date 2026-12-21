@@ -1,8 +1,9 @@
-#include <scratch.hpp>
 #include <iostream>
 
 int main() {
-    int x, y;
-    std::cin >> x >> y;
-    std::cout << x + y << std::endl;
+    std::cout << "Enter two integers: " << std::flush;
+    int a, b;
+    if (!(std::cin >> a >> b)) return 1;
+    std::cout << a + b << std::endl;
+    return 0;
 }

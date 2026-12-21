@@ -20,13 +20,15 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from build_stdlib import compiler_flags
+from scrate_build import RELEASE_PASSES
 from toolchain import resolve_clang, resolve_executable
 
 
 CASES = [
     {"name": name, "source": name + ".cpp", "exit": 0,
      **({"scratchTimeoutMs": 600000} if name == "associative" else {})}
-    for name in ("memory", "new", "new_handler", "vector", "string", "deque", "list", "associative", "utilities")
+    for name in ("memory", "new", "new_handler", "vector", "string", "deque", "list", "associative", "utilities",
+                 "clocks", "calendar", "math", "random", "time_io", "scan", "scan_stream")
 ] + [
     {"name": "finalize", "source": "finalize.cpp", "exit": 0, "lifecycle": 31452},
     {"name": "replacement_paired", "source": "replacement.cpp", "mode": 1, "exit": 0},
@@ -38,6 +40,11 @@ CASES = [
 ] + [
     {"name": "failure_" + name, "source": "failure.cpp", "mode": mode, "status": "error: llvm.trap"}
     for mode, name in enumerate(("abort", "assert", "new", "bounds", "optional"), 1)
+] + [
+    {"name": "exceptions_" + name, "source": "exceptions.cpp", "mode": mode,
+     "exceptions": True, "exit": 42}
+    for mode, name in enumerate(("unwind", "exception_ptr", "noexcept", "uncaught", "stdlib",
+                                 "lifetime", "pointer", "nested", "constructor", "heap", "standard_errors", "alloca"), 1)
 ]
 
 
@@ -89,6 +96,7 @@ def check_result(result: dict, case: dict, engine: str) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compiler", required=True)
+    parser.add_argument("--passes", default=RELEASE_PASSES)
     parser.add_argument("--clang")
     parser.add_argument("--sdk", type=Path, default=ROOT / "build/stdlib")
     parser.add_argument("--node", default="node")
@@ -116,13 +124,14 @@ def main() -> int:
     manifest = json.loads((sdk / "manifest.json").read_text(encoding="utf-8"))
     flags = compiler_flags(clang, sdk)
     bitcode = [str(sdk / file) for file in manifest["bitcode"]]
+    exception_bc = [str(sdk / file) for file in manifest.get("exception_bitcode", [])]
     work = args.output_dir.resolve()
     work.mkdir(parents=True, exist_ok=True)
     engines = ("scratch", "turbowarp") if args.vm == "both" else (args.vm,)
     report = {"schemaVersion": 1, "startedAt": datetime.now(timezone.utc).isoformat(),
               "platform": platform.platform(), "compiler": str(compiler), "compilerSha256": digest(compiler),
               "clang": clang, "sdk": str(sdk), "sdkManifest": manifest,
-              "runtimeSha256": {file: digest(Path(file)) for file in bitcode},
+              "runtimeSha256": {file: digest(Path(file)) for file in bitcode + exception_bc},
               "timeoutMs": args.timeout, "total": len(cases), "cases": []}
     def save_report() -> None:
         report["passed"] = sum(item.get("complete", False) and bool(item["passed"]) for item in report["cases"])
@@ -141,11 +150,15 @@ def main() -> int:
         save_report()
         defines = [f"-DMODE={case['mode']}"] if "mode" in case else []
         defines.append(f"-DSCRATCH_TEST_HEAP_BYTES={manifest['heap_bytes']}")
-        entry["clang"] = execute([clang, *flags, "-std=c++17", "-fsized-deallocation", "-O1", "-emit-llvm", "-c",
+        case_flags, runtime = flags, bitcode
+        if case.get("exceptions"):
+            case_flags = ["-fexceptions" if f == "-fno-exceptions" else f for f in flags]
+            runtime = exception_bc
+        entry["clang"] = execute([clang, *case_flags, "-std=c++17", "-fsized-deallocation", "-O1", "-emit-llvm", "-c",
                                   *defines, str(source), "-o", str(bc)], 120)
         if entry["clang"]["code"] == 0:
             entry["compilerSha256"] = digest(compiler)
-            entry["compiler"] = execute([str(compiler), str(bc), *bitcode, "--whole-program",
+            entry["compiler"] = execute([str(compiler), str(bc), *runtime, "--whole-program", "--passes", args.passes,
                                          "--memory", str(manifest.get("memory_bytes", 65536)), "-o", str(sb3)], 180)
         entry["passed"] = entry.get("compiler", {}).get("code") == 0
         save_report()
@@ -154,7 +167,14 @@ def main() -> int:
             # contains valid JSON before attributing any later failure to a VM.
             with zipfile.ZipFile(sb3) as archive:
                 project = archive.read("project.json")
-                json.loads(project)
+                targets = json.loads(project)["targets"]
+                entry["blocks"] = sum(len(t["blocks"]) for t in targets)
+                if case["name"] == "clocks":
+                    opcodes = {block["opcode"] for t in targets for block in t["blocks"].values()}
+                    if "sensing_dayssince2000" not in opcodes or opcodes & {
+                            "sensing_timer", "sensing_resettimer", "looks_thinkforsecs", "control_wait"}:
+                        raise AssertionError("Clock must advance without a timer or a yield")
+                del targets
                 (work / (case["name"] + ".project.json")).write_bytes(project)
             entry["sb3Sha256"] = digest(sb3)
             for engine in engines:

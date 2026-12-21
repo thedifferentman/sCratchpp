@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scrate"
-version = "0.2.0"
+version = "0.2.3"
 description = "Build, run, debug and manage packages for sCr++"
 requires-python = ">=3.11"
 license = {file = "LICENSE"}
@@ -12,6 +12,13 @@ license = {file = "LICENSE"}
 [project.scripts]
 scrate = "scrate:main"
 
+[project.optional-dependencies]
+shapes = ["Pillow>=10", "numpy>=1.26", "fonttools>=4.46"]
+
 [tool.setuptools]
-package-dir = {"" = "tools"}
-py-modules = ["scrate", "scrate_build", "scrate_run", "build_resources"]
+package-dir = {"" = "tools", scrate_vscode = "template/.vscode"}
+packages = ["scrate_vscode", "scrate_shapes"]
+py-modules = ["scrate", "scrate_build", "scrate_run", "scrate_project", "build_resources"]
+
+[tool.setuptools.package-data]
+scrate_vscode = ["tasks.json", "launch.json", "extensions.json", "c_cpp_properties.json"]

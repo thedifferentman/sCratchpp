@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+from scrate_cli import SCRATE
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import scrate
 import scrate_build
@@ -48,6 +50,13 @@ class RunTests(unittest.TestCase):
         self.assertEqual(command[2:], ["--run", str(self.root / "build/project.sb3")])
         self.assertEqual(options["cwd"], self.root)
         self.assertNotIn("shell", options)
+
+    def test_local_player_is_opt_in_and_incompatible_with_dap(self):
+        command, _ = self.run_command(local=True, no_open=True)
+        self.assertEqual(command[-2:], ["--local", "--no-open"])
+        for options in (dict(debug=True), dict(dap=True), dict(turbowarp="desktop")):
+            with self.assertRaisesRegex(ValueError, "--local"):
+                self.run_command(local=True, **options)
 
     def test_debug_build_can_run_without_debugger(self):
         command, _ = self.run_command(debug_build=True)
@@ -90,7 +99,7 @@ class RunTests(unittest.TestCase):
         payload = b'Content-Length: 2\r\n\r\n{}'
         for mode in ("run", "debug"):
             with self.subTest(mode=mode):
-                result = subprocess.run([sys.executable, str(Path(scrate.__file__)), mode,
+                result = subprocess.run([*SCRATE, mode,
                     "--dap", "--no-build", "--manifest", str(self.manifest)],
                     input=payload, capture_output=True, timeout=15)
                 self.assertEqual(result.returncode, 0, result.stderr)

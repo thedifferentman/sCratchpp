@@ -37,12 +37,13 @@ class TemplateBuildTest(unittest.TestCase):
         self.commands = []
 
     def run_build(self, args):
-        def run(command, root, log_to_stderr=False):
+        def run(command, root, log_to_stderr=False, verbose=False):
             self.commands.append(command)
             if command[0] == "scratch-llvm":
                 output = Path(command[command.index("-o") + 1])
                 with zipfile.ZipFile(output, "w") as archive:
                     archive.writestr("project.json", "{}")
+                    archive.writestr("licenses/musl-COPYRIGHT.txt", b"base notice\nmath notices")
                 if "--debug-map" in command:
                     Path(command[command.index("--debug-map") + 1]).write_text("{}", encoding="utf-8")
 
@@ -55,15 +56,42 @@ class TemplateBuildTest(unittest.TestCase):
             return BUILD.build_project(self.root / "sCrpp.toml", debug="--debug" in args,
                                        offline="--offline" in args, locked="--locked" in args)
 
+    def test_exception_mode_selects_matching_sdk_and_flags(self):
+        (self.root / "sCrpp.toml").write_text("version = 1\n[package]\nname = 'example'\n[build]\nexceptions = true\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "exception_bitcode"):
+            self.run_build([])
+        self.sdk_manifest["exception_bitcode"] = ["lib/scratch-stdlib-eh.bc"]
+        self.sdk_manifest["compile_flags"] = ["-fno-exceptions", "-fno-rtti"]
+        runtime = self.sdk / "lib/scratch-stdlib-eh.bc"
+        runtime.write_bytes(b"mock exception runtime")
+        self.run_build([])
+        for command in self.commands[:-1]:
+            self.assertIn("-fexceptions", command)
+            self.assertNotIn("-fno-exceptions", command)
+            self.assertIn("-fno-rtti", command)
+        self.assertIn(str(runtime), self.commands[-1])
+        self.assertNotIn(str(self.sdk / "lib/scratch-stdlib.bc"), self.commands[-1])
+
+    def test_math_notices_survive_sdk_packaging(self):
+        (self.sdk / "licenses/musl-COPYRIGHT.txt").write_bytes(b"base notice\r\n")
+        self.run_build([])
+        with zipfile.ZipFile(self.root / "build/project.sb3") as archive:
+            name = "licenses/musl-COPYRIGHT.txt"
+            self.assertEqual(archive.namelist().count(name), 1)
+            self.assertEqual(archive.read(name), b"base notice\nmath notices")
+
     def test_release_preserves_optimization_and_notices(self):
         (self.root / "toolchain.local.json").write_text(json.dumps({
             "lldb_dap": "/debug/lldb-dap", "lldb_python": "/debug/python311"
         }), encoding="utf-8")
         self.run_build([])
         self.assertEqual(len(self.commands), 4)
-        self.assertIn("-O2", self.commands[0])
-        self.assertNotIn("-g", self.commands[0])
-        self.assertIn("default<O2>", self.commands[-1])
+        for command in self.commands[:-1]:
+            self.assertIn("-Oz", command)
+            self.assertIn("-fno-slp-vectorize", command)
+            self.assertNotIn("-O2", command)
+            self.assertNotIn("-g", command)
+        self.assertEqual(self.commands[-1][self.commands[-1].index("--passes") + 1], "default<Oz>,mergefunc")
         self.assertIn("--whole-program", self.commands[-1])
         self.assertNotIn("--debug-map", self.commands[-1])
         with zipfile.ZipFile(self.root / "build/project.sb3") as archive:
@@ -100,10 +128,15 @@ class TemplateBuildTest(unittest.TestCase):
             self.assertIn("-g", command)
             self.assertIn("-fstandalone-debug", command)
             self.assertNotIn("-O2", command)
+            self.assertNotIn("-Oz", command)
+            self.assertNotIn("-fno-slp-vectorize", command)
         command = self.commands[-1]
         self.assertIn("--whole-program", command)
         self.assertNotIn("--passes", command)
-        self.assertEqual(command[command.index("--debug-map") + 1], str(debug_dir / "project.debug.json"))
+        staged = Path(command[command.index("--debug-map") + 1])
+        self.assertEqual(staged.name, "project.debug.json")
+        self.assertEqual(staged.parent.parent, debug_dir)
+        self.assertFalse(staged.exists())
         self.assertEqual((self.root / "build/project.sb3").read_bytes(), release)
         self.assertEqual((debug_dir / "project.debug.json").read_text(encoding="utf-8"), "{}")
         database = json.loads((debug_dir / "compile_commands.json").read_text(encoding="utf-8"))
@@ -231,7 +264,8 @@ class TemplateBuildTest(unittest.TestCase):
                 self.assertNotIn(str(self.sdk / "lib/scrpp-stdlib.bc"), link)
                 for command in self.commands[:-1]:
                     self.assertIn(str(self.sdk / "public"), command)
-                    self.assertIn("-O0" if options else "-O2", command)
+                    self.assertIn("-O0" if options else "-Oz", command)
+                    self.assertEqual("-fno-slp-vectorize" in command, not options)
 
     def test_sdk_does_not_skip_explicit_legacy_packages(self):
         self.add_precompiled_sdk()
@@ -398,7 +432,7 @@ cpp_standard = "c++20"
             self.assertEqual(info["project"], self.root / "build/debug/project.sb3")
             tool.assert_not_called()
             manager.assert_not_called()
-        for text in ('unknown = true', 'cpp_standard = "c++11"', 'include_dirs = "include"',
+        for text in ('unknown = true', 'exceptions = 1', 'cpp_standard = "c++11"', 'include_dirs = "include"',
                      'source_dir = 3', 'output_dir = "."', 'output_dir = "../outside"'):
             with self.subTest(text=text):
                 (self.root / "sCrpp.toml").write_text("[build]\n" + text, encoding="utf-8")

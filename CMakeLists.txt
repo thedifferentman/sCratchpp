@@ -54,16 +54,6 @@ add_dependencies(scratch-llvm scratch-io)
 target_compile_definitions(scratch-llvm PRIVATE SCRATCH_VERSION="${PROJECT_VERSION}")
 target_link_libraries(scratch-llvm PRIVATE scratch-core scratch-platform)
 
-add_custom_target(scratch-resource-tools
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/build_resources.py" "${PROJECT_BINARY_DIR}/build_resources.py"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/scrate.py" "${PROJECT_BINARY_DIR}/scrate.py"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/scrate_build.py" "${PROJECT_BINARY_DIR}/scrate_build.py"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/scrate_run.py" "${PROJECT_BINARY_DIR}/scrate_run.py"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/scrate" "${PROJECT_BINARY_DIR}/scrate"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/scrate.cmd" "${PROJECT_BINARY_DIR}/scrate.cmd"
-  DEPENDS tools/build_resources.py tools/scrate.py tools/scrate_build.py tools/scrate_run.py tools/scrate tools/scrate.cmd VERBATIM)
-add_dependencies(scratch-llvm scratch-resource-tools)
-
 # The guest bitcode target is independent of the compiler executable's host.
 set(SCRATCH_CLANG_EXECUTABLE "$ENV{SCRATCH_CLANG}" CACHE FILEPATH "Clang 22 used to compile the guest floating-point runtime")
 if(NOT SCRATCH_CLANG_EXECUTABLE)
@@ -136,13 +126,7 @@ install(FILES third_party/nlohmann/LICENSE.txt DESTINATION "${CMAKE_INSTALL_DATA
 install(DIRECTORY debugger/ DESTINATION "${CMAKE_INSTALL_DATADIR}/scratch-llvm/debugger"
   PATTERN "dist" EXCLUDE PATTERN "tests" EXCLUDE PATTERN "__pycache__" EXCLUDE)
 install(PROGRAMS tools/bootstrap_debugger.py DESTINATION "${CMAKE_INSTALL_DATADIR}/scratch-llvm/tools")
-install(PROGRAMS tools/build_resources.py DESTINATION "${CMAKE_INSTALL_DATADIR}/scratch-llvm/tools")
-install(PROGRAMS tools/scrate.py tools/scrate_build.py tools/scrate_run.py DESTINATION "${CMAKE_INSTALL_DATADIR}/scratch-llvm/tools")
-install(PROGRAMS tools/scrate tools/scrate.py tools/scrate_build.py tools/scrate_run.py tools/build_resources.py DESTINATION "${CMAKE_INSTALL_BINDIR}")
-if(WIN32)
-  install(FILES tools/scrate.cmd DESTINATION "${CMAKE_INSTALL_BINDIR}")
-endif()
-install(DIRECTORY include/console include/events include/pte include/triangle
+install(DIRECTORY include/console include/events include/pte include/triangle include/var include/shapes include/nuklear
   DESTINATION "${CMAKE_INSTALL_DATADIR}/scratch-llvm/libraries")
 
 include(CTest)
@@ -175,8 +159,14 @@ if(BUILD_TESTING)
   add_test(NAME frontend-debug COMMAND frontend-debug-test "${PROJECT_BINARY_DIR}/test-output/frontend-debug")
   add_test(NAME resources COMMAND resources-test)
   add_test(NAME resource-pack COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_resources.py")
+  add_test(NAME shapes-pack COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_shapes.py")
   add_test(NAME template-build COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/template_build_test.py")
   add_test(NAME scrate COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_scrate.py")
+  add_test(NAME registry-catalog COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/website/build_catalog.py" --check)
+  if(SCRATCH_BUILD_STDLIB)
+    add_test(NAME scrate-workflow COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/scrate_workflow_test.py"
+      --compiler "$<TARGET_FILE:scratch-llvm>" --clang "${SCRATCH_CLANG_EXECUTABLE}" --sdk "${STDLIB_DIRECTORY}")
+  endif()
   add_test(NAME scrate-run COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_scrate_run.py")
   add_test(NAME debug-map COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/debug_map_test.py"
     --compiler "$<TARGET_FILE:scratch-llvm>" --clang "${SCRATCH_CLANG_EXECUTABLE}"
@@ -211,6 +201,9 @@ if(BUILD_TESTING)
       set_tests_properties(numeric-modes PROPERTIES TIMEOUT 600 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" RUN_SERIAL TRUE)
     endif()
     if(SCRATCH_BUILD_STDLIB)
+      add_test(NAME host-io COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/host_io_test.py"
+        "$<TARGET_FILE:scratch-llvm>" "${SCRATCH_CLANG_EXECUTABLE}" "${STDLIB_DIRECTORY}"
+        "$<TARGET_FILE:scratch-io>" "${NODE_EXECUTABLE}")
       add_test(NAME resource-pipeline COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/resource_pipeline_test.py"
         --compiler "$<TARGET_FILE:scratch-llvm>" --clang "${SCRATCH_CLANG_EXECUTABLE}" --sdk "${STDLIB_DIRECTORY}"
         --node "${NODE_EXECUTABLE}" --output-dir "${PROJECT_BINARY_DIR}/test-output/resource-pipeline")
@@ -236,6 +229,10 @@ if(BUILD_TESTING)
         --compiler "$<TARGET_FILE:scratch-llvm>" --clang "${SCRATCH_CLANG_EXECUTABLE}"
         --sdk "${STDLIB_DIRECTORY}" --node "${NODE_EXECUTABLE}" --output-dir "${PROJECT_BINARY_DIR}/test-output/triangle")
       set_tests_properties(triangle-library PROPERTIES TIMEOUT 180 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" RUN_SERIAL TRUE)
+      add_test(NAME var-library COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/var_test.py"
+        --compiler "$<TARGET_FILE:scratch-llvm>" --clang "${SCRATCH_CLANG_EXECUTABLE}"
+        --sdk "${STDLIB_DIRECTORY}" --node "${NODE_EXECUTABLE}" --output-dir "${PROJECT_BINARY_DIR}/test-output/var")
+      set_tests_properties(var-library PROPERTIES TIMEOUT 900 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" RUN_SERIAL TRUE)
       add_test(NAME iostream COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/iostream_test.py"
         --compiler "$<TARGET_FILE:scratch-llvm>" --clang "${SCRATCH_CLANG_EXECUTABLE}"
         --sdk "${STDLIB_DIRECTORY}" --node "${NODE_EXECUTABLE}" --output-dir "${PROJECT_BINARY_DIR}/test-output/iostream")

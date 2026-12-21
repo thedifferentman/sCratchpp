@@ -1,6 +1,19 @@
 # C++ → Scratch：VS Code 模板
 
-复制此目录即可作为独立工程。当前示例使用控制台包，产物为 `build/project.sb3`。
+复制此目录即可作为独立工程。当前示例使用宿主终端，无需下载控制台包，产物为 `build/project.sb3`。
+
+## 常用任务
+
+在 VS Code 中执行“终端 → 运行任务”，或在模板目录中直接运行对应命令。
+
+| 任务 | 命令 |
+| --- | --- |
+| Scratch: Check toolchain | `scrate doctor` |
+| Scratch: Incremental build | `scrate build --incremental` |
+| Scratch: Inspect .sb3 | `scrate inspect` |
+| Scratch: Run locally | `scrate run --local` |
+
+本地运行需要 Node.js 20+，可直接在浏览器中重跑和停止。输入 `17 25`，按回车后应显示 `42`。
 
 ## 开始使用
 
@@ -8,7 +21,9 @@
 2. 在 VS Code 中**打开本目录**，或打开复制后的目录。安装 Microsoft C/C++ 扩展用于补全和错误提示；构建本身不依赖扩展。运行和调试还需要安装下面介绍的 Scratch LLVM Debugger 扩展。
 3. 如果 `clang++` 和 `scratch-llvm` 已在 `PATH` 中，无需配置。否则将 `toolchain.example.json` 复制为 `toolchain.local.json`，填写两个可执行文件的路径。相对路径以本目录为基准，JSON 中 Windows 路径建议使用 `/`。
 4. 执行 **终端 → 运行生成任务**（Windows/Linux：`Ctrl+Shift+B`；macOS：`Cmd+Shift+B`）。
-5. 在 Scratch 或 TurboWarp 中从电脑上传 `build/project.sb3`，点击绿旗运行。
+5. 执行 `scrate run --local --no-build` 或按 Ctrl+F5，在终端输入两个整数。直接在 Scratch 中打开 SB3 没有外部终端，如需独立使用，请添加下文的 `console` 依赖后重新构建。
+
+如果“选择调试配置”只列出 g++、clang++ 和 cl.exe，按 Esc 退出 C/C++ 扩展的菜单。用 `Ctrl+Shift+D` 打开“运行和调试”，从顶部下拉框选择 **Scratch: Run in TurboWarp** 或 **Scratch: Debug**。
 
 若直接使用编译器仓库中的 Windows 独立 SDK，且模板仍位于原来的 `template/`，本机配置可以写成：
 
@@ -36,7 +51,7 @@ python3 tools/build_stdlib.py --clang /path/to/clang --output-dir build/stdlib
 - 入口使用普通 `int main()`。当前示例用 `std::cin` 读取两个整数，再用 `std::cout` 输出它们的和。
 - 所有 `src/` 下的 `.cpp`（包括子目录）自动编译、统一在 LLVM 层链接，无需手动维护文件列表。同名源文件放在不同子目录也可以。
 - 公共头文件放在 `include/`。`scratch.hpp` 声明整数画笔/移动、造型切换和显示接口；构建时根据 `sCrpp.toml` 生成 `build/generated/scratch.cpp` 实现并一起链接。
-- 每次构建完整编译当前源文件，所以删除源文件或修改头文件都会正确生效。
+- 默认执行完整编译。增量构建会对每个源文件重新预处理，只复用校验通过的 bitcode。
 - 构建会生成 `build/compile_commands.json`，C/C++ 扩展据此使用实际编译参数。第一次构建前，若 Clang 不在 `PATH`，可将 `.vscode/c_cpp_properties.json` 的 `compilerPath` 改为本机路径；新源文件构建后也会加入编译数据库。
 
 在项目目录可以直接使用已安装的命令：
@@ -104,7 +119,7 @@ int main() {
 console = "0.3.0"
 ```
 
-默认仓库为 `https://scrate.shapy.cn`。模板使用已发布的 Console 0.3.0，首次构建联网下载，
+默认仓库为 `https://scrate.shapy.cn`。添加上面的依赖后，首次构建联网下载 Console 0.3.0，
 自动带入 Events 0.1.0、PTE 0.1.0 和 Triangle 0.1.1，不依赖编译器仓库旁的 include 目录。
 如需开发本地包，可显式使用 `{ version = "0.3.0", path = "/path/to/console" }`。
 
@@ -147,10 +162,10 @@ include_dirs = ["include"]
 
 ## 运行和调试
 
-在 VS Code 的扩展菜单中选择 **从 VSIX 安装**，安装编译器仓库提供的 `debugger/dist/scratch-llvm-debugger-0.1.8.vsix`。扩展 ID 为 `scratch-llvm.debugger`，不要求安装 TurboWarp Debugger 插件。也可执行：
+在 VS Code 的扩展菜单中选择 **从 VSIX 安装**，安装编译器仓库提供的 `debugger/dist/scratch-llvm-debugger-0.1.10.vsix`。扩展 ID 为 `scratch-llvm.debugger`，不要求安装 TurboWarp Debugger 插件。也可执行：
 
 ```sh
-code --install-extension /path/to/scratch-llvm/debugger/dist/scratch-llvm-debugger-0.1.8.vsix
+code --install-extension /path/to/scratch-llvm/debugger/dist/scratch-llvm-debugger-0.1.10.vsix
 ```
 
 调试使用真正的 LLDB：我们的桥接提供 Scratch 虚拟目标、执行控制和 DWARF 符号，LLDB 负责源码位置、调用栈和基本变量的调试接口。因此还需要安装包含 `lldb-dap` 的 LLVM（旧版可用 `lldb-vscode`）；LLDB 与用于生成 bitcode 的 Clang 可以分开配置。扩展的打包及连接说明见编译器仓库的 `debugger/README.md`。
@@ -195,13 +210,13 @@ VS Code 的 F5 / Ctrl+F5 使用随扩展附带的内嵌舞台，不打开在线 
 scrate build --debug
 ```
 
-Debug 产物为 `build/debug/project.sb3` 和 `build/debug/project.debug.json`。用户 C++ 代码使用 `-O0 -g -fstandalone-debug`，保留源码位置；LLVM 链接阶段仍启用 `--whole-program` 裁剪，但不执行完整 O2。预编译标准库保持 SDK 的优化设置。调试运行关闭 TW 编译；这些设置不改变普通构建的 O2 流水线。
+Debug 产物为 `build/debug/project.sb3` 和 `build/debug/project.debug.json`。用户 C++ 代码使用 `-O0 -g -fstandalone-debug`，保留源码位置；LLVM 链接阶段仍启用 `--whole-program` 裁剪，但不运行 Release 优化流水线。预编译标准库保持 SDK 的优化设置。调试运行关闭 TW 编译；这些设置不影响普通构建。
 
 调试映射必须与 SB3 配套，不要单独替换其中一个文件。调试构建会同时更新 `build/debug/compile_commands.json` 和供 IntelliSense 使用的 `build/compile_commands.json`；常规构建后 IntelliSense 切回常规编译参数。两种模式的 bitcode 和 SB3 分目录保存，互不覆盖。
 
 ## 编译范围
 
-模板默认启用 Clang `-O2`、链接后 `default<O2>` 和 `--whole-program` 裁剪。编译器根据实际需要自动保留 `main`、后续浮点降级所需的辅助入口及 LLVM 特殊根，再删除未使用的库代码；不要另加只保留 main 的 `internalize` pass，否则可能提前删除浮点辅助函数。
+模板 Release 默认启用 Clang `-Oz -fno-slp-vectorize`、链接后 `default<Oz>,mergefunc` 和 `--whole-program` 裁剪；后者偏向代码体积并合并等价函数。Debug 仍使用 `-O0 -g`，不启用这条优化流水线。编译器根据实际需要自动保留 `main`、后续浮点降级所需的辅助入口及 LLVM 特殊根，再删除未使用的库代码；不要另加只保留 main 的 `internalize` pass，否则可能提前删除浮点辅助函数。
 
 普通 C++ `float`/`double` 运算可以直接使用。需要精确浮点运行库时，编译器自动从自身安装布局找到 `scratch-float.bc` 和 `SoftFloat-LICENSE.txt`，并把许可证放入 `.sb3`。可用 `SCRATCH_RUNTIME_DIR` 覆盖该目录；这与 `SCRATCH_STDLIB_DIR` 指向的 C++ SDK 是两个不同位置。
 
@@ -209,7 +224,7 @@ Debug 产物为 `build/debug/project.sb3` 和 `build/debug/project.debug.json`�
 
 流程为 `C++ → Clang LLVM bitcode → scratch-llvm → .sb3`，固定使用 `x86_64-unknown-linux-gnu` 的小端布局，保证不同宿主生成一致的目标 ABI；**运行产物不需要 Linux**。模板只生成 bitcode，不调用宿主机器链接器。
 
-默认 C++17、`-O2`，禁用异常、RTTI、线程及栈保护；局部静态对象使用单执行上下文的初始化保护。目标 SDK 基于 libc++ 22.1.8，提供第一批容器、算法、基础字符串、内存分配和对象生命周期支持。错误路径按禁用异常的配置终止程序，不能捕获异常。
+默认 C++17、`-Oz -fno-slp-vectorize`，禁用异常、RTTI、线程及栈保护；局部静态对象使用单执行上下文的初始化保护。目标 SDK 基于 libc++ 22.1.8，提供第一批容器、算法、基础字符串、内存分配和对象生命周期支持。错误路径按禁用异常的配置终止程序，不能捕获异常。
 
 分配器默认有 16 KiB 可复用堆，与其他静态数据、栈一起位于虚拟字节内存中；不是宿主堆。已支持固定 C locale 的窄字符 `iostream` / `sstream`；`std::cin/cout/cerr/clog` 通过 Console 接入画笔控制台，需要 SDK ABI 2。`printf` 家族支持基本窄字符格式；`scanf`、完整数学库、地区 locale、文件系统、线程及 RTTI 尚未提供。
 

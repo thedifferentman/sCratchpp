@@ -3,9 +3,9 @@
 const descriptions = {
   console: ['交互', '标准流 控制台', '画笔控制台，支持行输入和历史滚屏。', '可接入 std::cin 和 std::cout，支持光标局部擦除。标准流需要目标 SDK ABI 2。'],
   events: ['交互', '事件', '监听键盘和滚轮事件，分派回调。', '在主执行上下文中处理事件队列，可独立接入按键和滚轮输入。'],
-  nuklear: ['交互', 'GUI 即时模式 界面 控件 鼠标 Shapes', '用 Shapes 绘制按钮、复选框、滑块和中文标签。', '基于 Nuklear 4.13.4。引入 <nuklear/nuklear.hpp>，自动安装 Shapes。首次使用默认字体先运行 python -m scrate_shapes.fetch_fonts。支持鼠标左键，暂不支持裁剪和键盘输入。示例见包内 README。'],
+  nuklear: ['交互', 'GUI 即时模式 界面 控件 鼠标 Shapes', '用 Shapes 绘制按钮、复选框、滑块和中文标签。', '基于 Nuklear 4.13.4，需 scrate 0.2.5 或更高版本。引入 <nuklear/nuklear.hpp>，自动安装 Shapes。首次使用默认字体先运行 python -m scrate_shapes.fetch_fonts。支持自定义绘制和鼠标左键，暂不支持键盘输入。图集子图和九宫格需将 clipping 改为 "turbowarp"。'],
   pte: ['绘图', '字库', '画笔字库，内置 44,025 个字形。', '优先使用 Consolas 和微软雅黑字形，缺字由原字库补齐。来源见包内 resources/SOURCE.json。'],
-  shapes: ['绘图', '图形与文字', '在独立 SB3 中绘制几何图形、透明填充、文字和图片。', '使用 <shapes/shapes.hpp>。配合 scrate 0.2.1 可在普通画笔与原版 Scratch 上打印文字。低精度设备可在 [shapes.font] 中设置 mode = "compat"。'],
+  shapes: ['绘图', '图形与文字', '在独立 SB3 中绘制几何图形、透明填充、文字和图片。', '使用 <shapes/shapes.hpp>，需 scrate 0.2.5 或更高版本。支持路径描边、扇形和图片源区域。默认跳过越界图元。需要截取子图时，在 [shapes] 中设置 clipping = "turbowarp"。低精度设备可在 [shapes.font] 中设置 mode = "compat"。'],
   triangle: ['绘图', '三角形', '快速填充三角形，支持整数与定点坐标。', '使用 C1 八层填充算法。组合两个三角形即可绘制矩形。'],
   var: ['数值', '原生数值', '单槽原生数值，支持小数与数组。', '通过 <var.hpp> 使用 scratch::var，支持原生算术和 vector。请使用对象复制，避免按字节序列化。']
 };
@@ -42,6 +42,7 @@ function select(name, version, remember = false) {
   $('#description').textContent = release === items[0] ? descriptions[name]?.[3] || '源码包，详细接口见包内文档。'
     : '这是历史版本。接口及依赖可能与最新版不同，请参考该版本的源码和说明。';
   $('#config').innerHTML = '<span>[dependencies]</span>\n' + name + ' = <b>"' + release.version + '"</b>';
+  if (release === items[0] && ['nuklear', 'shapes'].includes(name)) $('#config').append('\n\n[shapes]\nclipping = "discard"');
   if (name === 'nuklear') $('#config').append('\n\n[shapes.font]\ncharset = "gb2312"');
   $('#example').textContent = $('#config').textContent;
   const deps = Object.entries(release.dependencies);

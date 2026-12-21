@@ -71,7 +71,7 @@ $env:PATH = (Join-Path $PWD 'build/install/bin') + ';' + $env:PATH
 | --- | --- |
 | [console](include/console/README.md) | 画笔控制台、行输入、滚屏和 [C++ 标准流](docs/IOSTREAM.md)，0.3.0 依赖 events、pte、triangle |
 | [events](include/events/README.md) | 键盘、滚轮事件与回调 |
-| [nuklear](include/nuklear/README.md) | 即时模式界面，依赖 Shapes 0.1.1，见[日食模拟](examples/nuklear/README.md) |
+| [nuklear](include/nuklear/README.md) | 即时模式界面，依赖 Shapes 0.1.3，见[日食模拟](examples/nuklear/README.md) |
 | [pte](include/pte/README.md) | 用画笔绘制文本 |
 | [shapes](include/shapes/README.md) | 独立 SB3 的几何、透明填充、文字和图片，见[绘图示例](examples/shapes/src/main.cpp)和 [Nuklear 交互实验](examples/nuklear/README.md) |
 | [triangle](include/triangle/README.md) | 三角形与矩形填充 |

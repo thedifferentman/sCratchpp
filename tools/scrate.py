@@ -23,7 +23,7 @@ from urllib.request import urlopen
 import zipfile
 
 DEFAULT_REGISTRY = "https://scrate.shapy.cn"
-VERSION = "0.2.3"
+VERSION = "0.2.5"
 MAX_FILES = 20000
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 256 * 1024 * 1024

@@ -69,6 +69,7 @@ class Bridge {
             if (req.method !== 'GET') { res.writeHead(405); res.end(); return; }
             const resource = req.url?.split('?')[0];
             const playerFiles = {'player.html':['index.html','text/html'], 'player.js':['player.js','application/javascript'],
+                'clippingblending.js':['vendor/clippingblending.js','application/javascript'],
                 'player.css':['player.css','text/css'], 'pen-resolution.js':['pen-resolution.js','application/javascript'], 'scaffolding.js':['vendor/scaffolding-with-music.js','application/javascript']};
             const relative = resource?.startsWith(`/${this.token}/`) ? resource.slice(this.token.length+2) : '';
             if (this.args.embeddedPlayer && playerFiles[relative]) {

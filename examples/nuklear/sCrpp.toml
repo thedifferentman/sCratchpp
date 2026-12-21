@@ -5,7 +5,10 @@ name = "nuklear_demo"
 version = "0.1.0"
 
 [dependencies]
-nuklear = "0.1.0"
+nuklear = { path = "../../include/nuklear", version = "0.1.2" }
+
+[shapes]
+clipping = "discard" # or "turbowarp"
 
 [turbowarp]
 high_quality_pen = true

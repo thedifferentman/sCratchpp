@@ -219,6 +219,16 @@ int main(int argc, char** argv) {
         pen.procedure("main", {}, drawing.code);
         pen.green_flag({call("main", {})});
         require(pen.build()["extensions"] == Json::array({"pen"}), "Assembly pen extension was not registered");
+        require(!pen.build().contains("extensionURLs"), "Plain pen project requested an external extension");
+        Project clipped;
+        clipped.green_flag(assemble(clipped,
+            "xeltallivclipblend_setClipbox X1=-2 Y1=-3 X2=20 Y2=10; pen_stamp; xeltallivclipblend_clearClipbox",
+            "", void_type(), {}, {}, true).code);
+        const auto sb3 = clipped.build();
+        require(sb3["extensions"] == Json::array({"xeltallivclipblend", "pen"}) &&
+                sb3["extensionURLs"]["xeltallivclipblend"] ==
+                    "https://extensions.turbowarp.org/Xeltalliv/clippingblending.js", "Missing clip extension");
+        reject("xeltallivclipblend_clearClipbox", "", void_type());
         if (args.size() > 1) {
             const auto directory = std::filesystem::u8path(args[1]);
             std::filesystem::create_directories(directory);

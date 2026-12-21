@@ -21,7 +21,7 @@ MANIFEST = """version=1
 [package]
 name="compat"
 [dependencies]
-shapes={path="../../../include/shapes",version="0.1.1"}
+shapes={path="../../../include/shapes",version="0.1.3"}
 [turbowarp]
 high_quality_pen=false
 offscreen_sprites=false

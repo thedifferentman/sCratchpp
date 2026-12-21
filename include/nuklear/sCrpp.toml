@@ -2,10 +2,10 @@ version = 1
 
 [package]
 name = "nuklear"
-version = "0.1.0"
+version = "0.1.2"
 
 [library]
 include_dirs = ["include"]
 
 [dependencies]
-shapes = { version = "0.1.1", path = "../shapes" }
+shapes = { version = "0.1.3", path = "../shapes" }

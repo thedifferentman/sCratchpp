@@ -7,7 +7,7 @@ from . import validate
 from .blocks import args, branch, effect, place, put
 
 
-def generate(pack, root, images, builder):
+def generate(pack, root, images, builder, clip):
     base = pack.next
     sizes = []
     for i, entry in enumerate(images):
@@ -45,15 +45,12 @@ def generate(pack, root, images, builder):
         (pack.folder / warped).write_bytes(ET.tostring(svg, encoding="utf-8"))
         pack.costume(warped)
     pack.table("images", sizes)
-    code = args("id x y w h alpha degrees") + "pen_penUp;looks_cleargraphiceffects;"
-    code += effect("GHOST", "100-alpha*100/255")
-    code += put(
+    setup = put(
         j="3*id+1",
         iw="ro_images[j]+0",
         ih="ro_images[j+1]+0",
         a="ro_images[j+2]+0",
         page=f"{base}+2*id",
-        f="w*ih/(h*iw)",
     )
     normal = put(imageSize="100*w/iw")
     warped = effect("FISHEYE", "100*(f-1)")
@@ -64,9 +61,27 @@ def generate(pack, root, images, builder):
         x="x-offset*sin(degrees)",
         y="y+offset*cos(degrees)",
     )
-    return (
-        code
+    stamp = (
+        "pen_penUp;looks_cleargraphiceffects;"
+        + effect("GHOST", "100-alpha*100/255")
+        + put(f="w*ih/(h*iw)")
         + branch("abs(f-1)<0.0000001", normal, warped)
         + place("page", "90-degrees", "imageSize", "x", "y")
         + "pen_stamp;looks_cleargraphiceffects;"
     )
+    # Map the top-left source rectangle onto a bottom-left destination.
+    # Preserve fractional centers, including odd destination dimensions.
+    region = args("id x y w h alpha sx sy sw sh atlasW atlasH") + setup + put(degrees=0)
+    region += branch("atlasW==0 and atlasH==0", put(atlasW="iw", atlasH="ih"))
+    region += branch("sw==0 and sh==0", put(sw="atlasW", sh="atlasH"))
+    valid = "sw>0 and sh>0 and not sx+sw>atlasW and not sy+sh>atlasH"
+    project = put(
+        x="x+(atlasW/2-sx)*w/sw",
+        y="y+h-(atlasH/2-sy)*h/sh",
+        w="w*atlasW/sw",
+        h="h*atlasH/sh",
+    )
+    return {
+        "IMAGE": args("id x y w h alpha degrees") + setup + clip.image(stamp),
+        "REGION": region + branch(valid, clip.subimage(project + stamp)),
+    }

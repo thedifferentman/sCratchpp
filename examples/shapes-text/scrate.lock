@@ -3,19 +3,19 @@
     {
       "dependencies": [],
       "name": "shapes",
-      "sha256": "44203e8ed8a86fe9d940513740879e81f69e73fbf81d5cc6d126ff122d02b59e",
+      "sha256": "03baf769ad7600a72633ce653f8c7f655db2dac8bbb0e4b901775e3666fd51b9",
       "source": {
         "kind": "path",
         "path": "../../include/shapes/sCrpp.toml"
       },
-      "version": "0.1.1"
+      "version": "0.1.3"
     }
   ],
   "root": {
     "dependencies": [
       "shapes"
     ],
-    "manifestSha256": "dd9101acc241ab8c329d4410dec79fdf28bc06cc462cdcf70708752b72bfc0c4"
+    "manifestSha256": "d8b78c573d4b4d4baa2239d5a6f1408f497921b6e99b77589aea088b16294207"
   },
   "schemaVersion": 1
 }

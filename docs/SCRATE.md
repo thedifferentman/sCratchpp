@@ -109,6 +109,19 @@ float_mode = "strict"
 升级时需要同时更新 scratch-llvm 和已安装的 scrate：重新构建并安装编译器；再运行 `python -m pip install .`。不需要修改每个模板的 tasks/launch。
 支持 C++17/20/23，输出目录必须位于项目内，不能通过链接逃逸；不执行包或项目的自定义构建脚本。
 
+### Shapes 裁剪
+
+使用 scrate 0.2.5 和配套的 scratch-llvm，安装 Shapes 0.1.3，或通过 Nuklear 0.1.2 间接引入。裁剪策略在编译时选定。修改项目的 `sCrpp.toml` 后运行 `scrate build`。
+
+```toml
+[shapes]
+clipping = "discard" # 或 "turbowarp"
+```
+
+默认的 `discard` 仅在图元完整落入裁剪框时绘制，无自定义扩展依赖。`turbowarp` 使用 Clipping & Blending 对画笔和图章做矩形裁剪，SB3 会声明扩展来源。新版内置播放器使用本地副本，外部播放器需允许该非沙盒扩展。
+
+Nuklear 会自动转发裁剪命令。直接使用 Shapes 时调用 `scratch::shapes::set_clip(x, y, w, h)` 设置左下角与宽高，调用 `clear_clip()` 解除。参见 [Shapes 的范围判定与示例](../include/shapes/README.md#裁剪)。
+
 ### Shapes 在原版 Scratch 上的定位
 
 从 scrate 0.2.2 起，使用 Shapes 或通过 Nuklear 间接使用 Shapes 的项目可以关闭 TurboWarp 的“角色可穿过边缘”。更新本机 scrate 并重新构建 SB3 即可。原有 C++ 接口、字体模式和包版本都可以沿用。

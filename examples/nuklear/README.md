@@ -4,7 +4,7 @@
 
 ## 构建和运行
 
-从仓库根目录执行以下命令。需要已配置的 sCr++ 工具链、scrate 0.2.2 或更新版本及其 Shapes 字体依赖。首次构建前需要准备字体，已准备过可跳过前两行。
+从仓库根目录执行以下命令。需要已配置的 sCr++ 工具链、scrate 0.2.5 或更新版本及其 Shapes 字体依赖。首次构建前需要准备字体，已准备过可跳过前两行。
 
 ```sh
 python -m pip install ".[shapes]"
@@ -14,7 +14,7 @@ scrate build --locked
 scrate run --local --no-build
 ```
 
-也可直接在 TurboWarp 中打开 `build/project.sb3`。清单只声明 [nuklear 0.1.0](https://scrate.shapy.cn/#package-nuklear@0.1.0)，scrate 自动安装 Shapes 0.1.1，锁文件固定两者的下载地址和 SHA-256。字体使用 GB2312、standard、normal，出现串字时可按 [Shapes 说明](../../include/shapes/README.md) 切换 compat 并重新构建。
+也可直接在 TurboWarp 中打开 `build/project.sb3`。示例引用仓库内的 Nuklear 0.1.2 和传递依赖 Shapes 0.1.3。字体使用 GB2312、standard、normal，出现串字时可按 [Shapes 说明](../../include/shapes/README.md) 切换 compat 并重新构建。
 
 ## 适配范围
 
@@ -22,8 +22,27 @@ scrate run --local --no-build
 
 - [适配头文件](../../include/nuklear/include/nuklear/nuklear.hpp) 在一个 C++ 翻译单元中引入[原版 Nuklear 4.13.4](../../include/nuklear/include/nuklear/nuklear.h)。使用 `NK_PRIVATE`、固定的 16 KiB 内存池和自定义字体回调。未启用顶点缓冲、内置字体或外部窗口系统。
 - 每次输入变化，程序向 Nuklear 传递鼠标位置和左键状态。Nuklear 处理布局、命中和控件状态。示意图也通过 Nuklear 画布提交。遍历命令时将左上角原点转换到 Scratch 舞台中心，再调用 Shapes。每次循环末尾思考空白 0 秒。
-- 已接入直线、填充矩形和圆角矩形、实心圆和椭圆、单行文字。测宽回调按 UTF-8 字节长度复制短标签，限 255 字节。文字背景由控件绘制。单窗口内容完全位于可见区，暂时忽略裁剪命令。其他未支持的绘制命令使示例以退出码 2 停止。
+- [当前适配范围](../../include/nuklear/README.md#适配范围) 包括路径描边、扇形、图片与自定义绘制。测宽回调按字节范围直接读取 UTF-8，文字背景由控件绘制。图集子区域需要将 `[shapes]` 下的 `clipping` 改为 `"turbowarp"` 后执行 `scrate build`。未支持的命令使本示例以退出码 2 停止。
 - 示例只轮询鼠标，未接入键盘、滚轮或输入框。两次轮询之间完成的短点击可能丢失。这个静态面板没有动画、按住连发或外部数据变化，因此指针状态不变时可以跳过整轮布局与重绘。增加这些功能时需将相关变化一起纳入刷新条件。
+
+## 裁剪开销
+
+下面是同一日食示例的本机对照。使用严格数值模式、480×360 普通画笔和 TurboWarp 编译模式，执行 [numeric.cjs](../../benchmark/nuklear/numeric.cjs)，预热 6 次后取 15 次拖动的中位数。两种配置在五个交互状态下与旧版逐像素一致。此示例主要测量正常界面开销，跨边界的图元另见[裁剪回归](../../benchmark/shapes/README.md#裁剪回归)。
+
+| 版本 | 积木 | 拖动中位耗时 |
+|---|---:|---:|
+| Nuklear 0.1.0 + Shapes 0.1.1 | 37,986 | 28.1 ms |
+| Nuklear 0.1.1 + Shapes 0.1.2，discard | 38,902 | 35.0 ms |
+| Nuklear 0.1.1 + Shapes 0.1.2，turbowarp | 38,297 | 31.0 ms |
+
+## 绘制命令扩展后的复测
+
+同一套测试重新运行旧版与 Nuklear 0.1.2 + Shapes 0.1.3。两个模式的五种状态均为零像素差异。计时会受机器负载影响，比较同轮结果。示例未使用扇形和图集，数据反映新增命令分支对原有界面的开销。
+
+| Shapes 裁剪 | 积木数变化 | 拖动中位耗时变化 |
+|---|---:|---:|
+| discard | 38,902 → 44,678 | 35.9 → 29.7 ms |
+| turbowarp | 38,297 → 43,853 | 30.7 → 25.3 ms |
 
 ## Release 默认参数
 

@@ -61,5 +61,6 @@ sCr++ 自有代码采用根目录 [MIT License](LICENSE)。第三方代码、移
 | Nuklear 4.13.4 | [上游版本](https://github.com/Immediate-Mode-UI/Nuklear/tree/915127a78a8e2695c6afcc3580697b4755a6cc83)，`include/nuklear/LICENSE.nuklear`，Direct3D 参照程序见 `third_party/nuklear/LICENSE` |
 | Berkeley SoftFloat | `runtime/softfloat/` 中的许可和来源文件 |
 | TurboWarp Scaffolding 播放器 | `debugger/player/vendor/LICENSE`、`SOURCE.json` |
+| Clipping & Blending | Vadik1 的 [TurboWarp 扩展](https://extensions.turbowarp.org/Xeltalliv/clippingblending.js)，MIT。内置播放器使用本地注册入口，来源及许可见 `debugger/player/vendor/clippingblending.js` |
 
 本文件随完整 CMake 安装提供。发布 scrate 包时请保留相应的署名及许可材料。

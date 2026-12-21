@@ -137,6 +137,7 @@ async function startPlayer() {
     vm.setCompilerOptions(options);
     if (vm.extensionManager?.securityManager) {
         vm.extensionManager.securityManager.canLoadExtensionFromProject = () => Promise.resolve(false);
+        installClipExtension(vm);
     }
 
     const socket = new WebSocket(new URL('socket', location.href).href.replace('http:', 'ws:'));

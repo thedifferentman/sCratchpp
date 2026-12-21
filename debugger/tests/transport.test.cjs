@@ -80,10 +80,14 @@ test('embedded player uses an ephemeral port, token-scoped offline assets and or
     assert.match(response.headers.get('content-security-policy'),/default-src 'none'/);
     const html=await response.text();
     assert.match(html,/scaffolding.js/);
+    assert.match(html,/clippingblending\.js/);
     assert(!/<(?:button|header|footer)\b/.test(html), 'Stage must not have player controls or chrome');
     assert.equal((await fetch(new URL('/player.html',url))).status,404);
     assert.equal((await fetch(url,{headers:{Origin:'https://invalid.example'}})).status,403);
     assert.equal((await fetch(new URL('scaffolding.js',base))).status,200);
+    const clip = await fetch(new URL('clippingblending.js',base));
+    assert.equal(clip.status,200);
+    assert.match(await clip.text(), /addBuiltinExtension\("xeltallivclipblend"/);
     assert.deepEqual(await (await fetch(new URL('settings.json',base))).json(),{noDebug:true});
     bridge.close();
 });

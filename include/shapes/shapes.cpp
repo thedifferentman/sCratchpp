@@ -3,6 +3,9 @@
 #error "Shapes requires a scrate installation with the Shapes generator"
 #endif
 #include <scrate_shapes.inc>
+#ifndef SH_CURVED
+#error "Update scrate to 0.2.5 or newer for Shapes paths and image regions"
+#endif
 
 namespace scratch::shapes {
 namespace {
@@ -25,6 +28,8 @@ __attribute__((noinline)) void paint(bool mesh, bool opaque) {
 
 void clear() { DRAW("pen_penUp;pen_clear;"); }
 void init(int pen_pixels) { DRAW(SH_INIT, IN(pen_pixels)); }
+void set_clip(int x, int y, int w, int h) { DRAW(SH_SET_CLIP, IN(x), IN(y), IN(w), IN(h)); }
+void clear_clip() { DRAW(SH_CLEAR_CLIP); }
 
 void triangle(int ax, int ay, int bx, int by, int cx, int cy, Color color) {
     if (!(color.argb >> 24))
@@ -86,31 +91,95 @@ void ellipse(int x, int y, int rx, int ry, Color color, int degrees) {
 void bezier(Point a, Point b, Point c, Point d, int width, Color color, bool geometric) {
     if (width <= 0 || !(color.argb >> 24))
         return;
-    DRAW(SH_CURVE, IN(a.x), IN(a.y), IN(b.x), IN(b.y), IN(c.x), IN(c.y), IN(d.x), IN(d.y), IN(width),
-         IN(color.argb), IN(geometric));
+    DRAW(SH_CURVE, IN(a.x), IN(a.y), IN(b.x), IN(b.y), IN(c.x), IN(c.y), IN(d.x), IN(d.y),
+         IN(width), IN(color.argb), IN(geometric));
 }
 
 void polygon(const Point *points, int count, Color color) {
     if (!points || count < 3 || !(color.argb >> 24))
         return;
-    DRAW(SH_START, IN(color.argb));
-    for (int i = 0; i < count; ++i) {
-        DRAW(SH_PUSH, IN(points[i].x), IN(points[i].y));
-    }
+    begin_path(color);
+    for (int i = 0; i < count; ++i)
+        vertex(points[i].x, points[i].y);
+    fill_path();
+}
+
+void begin_path(Color color) { DRAW(SH_START, IN(color.argb)); }
+void vertex(int x, int y) { DRAW(SH_PUSH, IN(x), IN(y)); }
+
+void stroke_path(int width, bool closed) {
+    if (width > 0)
+        DRAW(SH_STROKE, IN(width), IN(closed));
+}
+
+void fill_path() {
+    int alpha;
+    asm volatile(SH_PATH_ALPHA : "=r"(alpha) : : "memory");
+    if (!alpha)
+        return;
     int simple;
     asm volatile(SH_POLYGON : "=r"(simple) : : "memory");
     if (simple) {
-        paint(true, (color.argb >> 24) == 255);
+        paint(true, alpha == 255);
     } else {
         int more;
         do {
             asm volatile(SH_BAND : "=r"(more) : : "memory");
-            paint(true, (color.argb >> 24) == 255);
+            paint(true, alpha == 255);
         } while (more);
     }
 }
 
+static void curved(int x, int y, int w, int h, int radius, bool pie, int start, int span) {
+    DRAW(SH_CURVED, IN(x), IN(y), IN(w), IN(h), IN(radius), IN(pie), IN(start), IN(span));
+}
+
+void stroke_rect(int x, int y, int w, int h, int radius, int width, Color color) {
+    if (w <= 0 || h <= 0 || width <= 0 || !(color.argb >> 24))
+        return;
+    begin_path(color);
+    curved(x, y, w, h, radius, false, 0, 0);
+    stroke_path(width, true);
+}
+
+void stroke_ellipse(int x, int y, int w, int h, int width, Color color) {
+    stroke_rect(x, y, w, h, -1, width, color);
+}
+
+void sector(int x, int y, int radius, float start, float end, int width, Color color) {
+    if (radius <= 0 || width < 0 || !(color.argb >> 24) || start == end)
+        return;
+    // The assembly bridge accepts integer operands. Keep subpixel accuracy
+    // and bound the loop to one turn, even for very large input angles.
+    constexpr float turn = 6.28318530718f;
+    float span = end - start;
+    if (span > turn)
+        span = turn;
+    if (span < -turn)
+        span = -turn;
+    if (!(start >= -2147 && start <= 2147) || span != span)
+        return;
+    begin_path(color);
+    curved(x - radius, y - radius, radius * 2, radius * 2, -1, true, int(start * 1000000),
+           int(span * 1000000));
+    if (width) {
+        stroke_path(width, true);
+    } else {
+        DRAW(SH_FAN);
+        paint(true, (color.argb >> 24) == 255);
+    }
+}
+
 #if SCRPP_SHAPES_IMAGE_COUNT
+void image_region(int id, int x, int y, int w, int h, int sx, int sy, int sw, int sh, int alpha,
+                  int atlas_w, int atlas_h) {
+    if (id < 0 || id >= SCRPP_SHAPES_IMAGE_COUNT || w <= 0 || h <= 0 || sx < 0 || sy < 0 ||
+        alpha <= 0)
+        return;
+    DRAW(SH_REGION, IN(id), IN(x), IN(y), IN(w), IN(h), IN(alpha > 255 ? 255 : alpha), IN(sx),
+         IN(sy), IN(sw), IN(sh), IN(atlas_w), IN(atlas_h));
+}
+
 void image(int id, int x, int y, int w, int h, int alpha, int degrees) {
     if (id < 0 || id >= SCRPP_SHAPES_IMAGE_COUNT || w <= 0 || h <= 0 || alpha <= 0)
         return;
@@ -138,5 +207,16 @@ int text(int x, int y, int em, const char *utf8, Color color) {
     return layout(x, y, em, utf8, color, (color.argb >> 24) != 0);
 }
 int text_width(int em, const char *utf8) { return layout(0, 0, em, utf8, 0, false); }
+int text_width(int em, const char *utf8, int bytes) {
+    if (!utf8 || em <= 0 || bytes <= 0)
+        return 0;
+    int result;
+    asm volatile(SH_MEASURE
+                 : "=r"(result)
+                 : IN(em), IN(static_cast<unsigned>(reinterpret_cast<__UINTPTR_TYPE__>(utf8))),
+                   IN(bytes)
+                 : "memory");
+    return result;
+}
 #endif
 } // namespace scratch::shapes

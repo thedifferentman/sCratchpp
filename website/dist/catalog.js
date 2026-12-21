@@ -54,6 +54,24 @@ const catalog = {
   ],
   "nuklear": [
     {
+      "version": "0.1.2",
+      "size": 234157,
+      "sha256": "3cb306d1d4d8601ec38ae6237f8e249bd55e5150e0143fed2876decaae1e78d6",
+      "url": "packages/nuklear/0.1.2/nuklear-0.1.2.zip",
+      "dependencies": {
+        "shapes": "0.1.3"
+      }
+    },
+    {
+      "version": "0.1.1",
+      "size": 232717,
+      "sha256": "6d736a8b3f76f6742fe917af2c0854f09b7f65908a44a4c6334e3cf8311d9ee3",
+      "url": "packages/nuklear/0.1.1/nuklear-0.1.1.zip",
+      "dependencies": {
+        "shapes": "0.1.2"
+      }
+    },
+    {
       "version": "0.1.0",
       "size": 232512,
       "sha256": "69a5a872ad8accbe55d468bdc375ed6740d604fa395335c44956d116c85a2b77",
@@ -73,6 +91,20 @@ const catalog = {
     }
   ],
   "shapes": [
+    {
+      "version": "0.1.3",
+      "size": 17835,
+      "sha256": "8dd48095e47885602e9b1b3a5f9ced9f030f300119ecd8dbfddaca92e54a8666",
+      "url": "packages/shapes/0.1.3/shapes-0.1.3.zip",
+      "dependencies": {}
+    },
+    {
+      "version": "0.1.2",
+      "size": 16275,
+      "sha256": "0c08d7acf374b44de84c5da8762b4a8a5a281358dda6735308eb605a65f602cd",
+      "url": "packages/shapes/0.1.2/shapes-0.1.2.zip",
+      "dependencies": {}
+    },
     {
       "version": "0.1.1",
       "size": 15381,

@@ -154,7 +154,7 @@ def atlas(pack, files, charset, sizes, mode):
     pack.table("thresholds", [(a + b) / 2 for a, b in pairwise(sizes)])
 
 
-def decode():
+def decode(bounded=False):
     # ptr is a 1-based address in the guest's byte list. The first byte
     # is already loaded. Invalid continuation bytes begin the next scalar.
     setup = put(cp="byte", ptr="ptr+1", need=0, minimum=0)
@@ -179,6 +179,8 @@ def decode():
         put(cp="cp*64+byte-128", ptr="ptr+1", need="need-1"),
         put(cp=65533, need=0),
     )
+    if bounded:
+        read = branch("ptr<end", read, put(cp=65533, need=0))
     setup += until("need==0", read)
     return setup + branch(
         "cp<minimum or cp>65535 or (cp>55295 and cp<57344)", put(cp=65533)
@@ -204,7 +206,30 @@ def position_glyph():
     return code + put(active="page")
 
 
-def generate(pack, root, options):
+def select_tier(sizes):
+    return (
+        branch("not zoom>0", put(zoom=1))
+        + put(tier=1, target="em*zoom", advance=0)
+        + until(f"tier=={len(sizes)} or target<ro_thresholds[tier]", put(tier="tier+1"))
+    )
+
+
+def measure(options):
+    # Nuklear also measures non-NUL-terminated UTF-8 slices.
+    code = args("em ptr size", 1) + select_tier(
+        PRESETS[options.get("preset", "standard")]
+    )
+    code += put(end="ptr+size", em="ro_sizes[tier]/zoom")
+    step = put(byte="memory[ptr]+0") + decode(bounded=True)
+    step += put(slot="ro_glyph[cp+1]+0", advance="advance+ro_advance[slot+1]*em")
+    return (
+        code
+        + until("not ptr<end", step)
+        + f"%0 = operator_round NUM={expr('advance')};"
+    )
+
+
+def generate(pack, root, options, clip):
     validate(options, ("preset", "charset", "files", "mode"), "shapes.font")
     mode = options.get("mode", "normal")
     if not isinstance(mode, str) or mode not in PITCH_LIMITS:
@@ -236,11 +261,8 @@ def generate(pack, root, options):
             files.extend(font_dir() / f for f in FALLBACKS)
     sizes = PRESETS[preset]
     atlas(pack, files, charset, sizes, mode)
-    code = args("x y em ptr draw", 1) + branch("not zoom>0", put(zoom=1))
-    code += put(tier=1, target="em*zoom", advance=0, active=0, byte="memory[ptr]+0")
-    code += until(
-        f"tier=={len(sizes)} or target<ro_thresholds[tier]", put(tier="tier+1")
-    )
+    code = args("x y em ptr draw", 1) + select_tier(sizes)
+    code += put(active=0, byte="memory[ptr]+0")
     code += put(
         k="ro_pitches[tier]+0",
         base="ro_first[tier]+0",
@@ -248,10 +270,30 @@ def generate(pack, root, options):
         py="round(y*zoom)",
         em="ro_sizes[tier]/zoom",
     )
-    step = decode() + put(slot="ro_glyph[cp+1]+0", width="ro_advance[slot+1]*em")
+    if not clip.tw:
+        code += branch("draw==1 and clipOn>0", preflight())
     paint = put(page="base+floor(slot/(k*k))", px="round((x+advance+width/2)*zoom)")
     paint += position_glyph() + stamp()
-    step += branch("draw==1 and not cp==32", paint) + put(
-        advance="advance+width", byte="memory[ptr]+0"
-    )
+    step = glyph_step(branch("draw==1 and not cp==32", paint))
     return code + until("byte==0", step) + f"%0 = operator_round NUM={expr('advance')};"
+
+
+def glyph_step(action):
+    step = decode() + put(slot="ro_glyph[cp+1]+0", width="ro_advance[slot+1]*em")
+    return step + action + put(advance="advance+width", byte="memory[ptr]+0")
+
+
+def preflight():
+    # Check every stamp before drawing the first one. The atlas cell includes
+    # transparent padding, but also bounds overhangs and combining marks.
+    code = put(clipStart="ptr", radius="ceiling(0.56*ro_sizes[tier]+1)")
+    code += branch(
+        "clipOn==2 or py-radius<clipB*zoom or py+radius>clipT*zoom", put(draw=0)
+    )
+    check = put(px="round((x+advance+width/2)*zoom)")
+    check += branch("px-radius<clipL*zoom or px+radius>clipR*zoom", put(draw=0))
+    code += until("byte==0 or draw==0", glyph_step(branch("not cp==32", check)))
+    # On rejection the remaining loop only measures the rest of the string.
+    return code + branch(
+        "draw==1", put(ptr="clipStart", advance=0, byte="memory[ptr]+0")
+    )

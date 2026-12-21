@@ -21,7 +21,7 @@ def build(name, body, extra="", *, restricted=False):
 [package]
 name="shapesbench"
 [dependencies]
-shapes={{path="../../../include/shapes",version="0.1.1"}}
+shapes={{path="../../../include/shapes",version="0.1.3"}}
 [turbowarp]
 high_quality_pen=true
 offscreen_sprites={limits}

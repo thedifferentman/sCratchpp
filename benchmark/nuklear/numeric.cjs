@@ -9,7 +9,7 @@ const vanilla = process.env.SCRATCH_RENDER;
 const scripts = vanilla
     ? ['scratch-storage','scratch-svg-renderer','scratch-vm']
         .map(n => 'tests/node_modules/'+n+'/dist/web/'+n+'.js').concat(vanilla)
-    : ['debugger/player/vendor/scaffolding-with-music.js'];
+    : ['debugger/player/vendor/scaffolding-with-music.js', 'debugger/player/vendor/clippingblending.js'];
 
 async function run(browser, path) {
     const page = await browser.newPage({viewport:{width:480,height:360}});
@@ -39,6 +39,7 @@ async function run(browser, path) {
                 player.setup();
                 player.appendTo(stage);
                 vm = player.vm;
+                installClipExtension(vm);
                 renderer = player.renderer;
                 gl = renderer.gl;
                 await player.loadProject(bytes);

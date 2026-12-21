@@ -101,6 +101,8 @@ const std::map<std::string, Spec>& opcodes() {
         for (const auto name : {"pen_clear", "pen_stamp", "pen_penDown", "pen_penUp"})
             add(name, Shape::Command, {}, {}, {}, true);
         add("pen_setPenColorToColor", Shape::Command, {"COLOR"}, {}, {}, true);
+        add("xeltallivclipblend_setClipbox", Shape::Command, {"X1", "Y1", "X2", "Y2"}, {}, {}, true);
+        add("xeltallivclipblend_clearClipbox", Shape::Command, {}, {}, {}, true);
         for (const auto name : {"pen_changePenColorParamBy", "pen_setPenColorParamTo"})
             add(name, Shape::Command, {"COLOR_PARAM", "VALUE"}, {}, {}, true);
         for (const auto name : {"pen_changePenSizeBy", "pen_setPenSizeTo"})

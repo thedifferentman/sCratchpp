@@ -200,6 +200,11 @@ def prepare_project_resources(manifest, config, build, abi, offline=False, locke
         flags += ["--resources", str(prepared)]
     shapes = packages.get("shapes")
     if shapes and shapes != manifest.resolve() and builder.read_package_name(shapes) == "__scl_shapes":
+        options = root_config.get("shapes", {})
+        if isinstance(options, dict) and "clipping" in options:
+            version = builder.load_manifest(shapes)["package"].get("version")
+            if version in ("0.1.0", "0.1.1"):
+                raise ValueError("shapes.clipping requires Shapes >= 0.1.2 (Nuklear >= 0.1.1)")
         # Only run code shipped with scrate, never a package-provided generator.
         generated = build / "generated" / "shapes"
         pack = _sibling_module("scrate_shapes").prepare(

@@ -16,7 +16,7 @@ from .blocks import (
 )
 
 
-def assets(pack, bins, levels):
+def assets(pack, bins, levels, clip):
     first = pack.next
     for k in range(1, 11):
         t = math.pi / 2 ** (k + 1)
@@ -81,13 +81,12 @@ def assets(pack, bins, levels):
     return {
         "SLICES": slices(first),
         "CAPS": caps(ends, levels) + stripes(strips),
-        "OVAL": ellipse(ellipses, bins),
+        "OVAL": args("x y rx ry degrees") + clip.ellipse(ellipse(ellipses, bins)),
     }
 
 
 def ellipse(base, bins):
-    code = args("x y rx ry degrees")
-    code += put(total="rx+ry", major="rx", heading="90-degrees", slot=bins)
+    code = put(total="rx+ry", major="rx", heading="90-degrees", slot=bins)
     code += branch("ry>rx", put(major="ry", heading="heading-90"))
     code += branch(
         "not rx==ry", put(slot=f"floor({bins / math.log(2)}*ln(total/major))")

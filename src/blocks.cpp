@@ -102,6 +102,7 @@ public:
                           {"inputs", Json::object()}, {"fields", Json::object()},
                           {"shadow", shadow}, {"topLevel", top}});
         if (opcode.rfind("pen_", 0) == 0) extension_used("pen");
+        if (opcode.rfind("xeltallivclipblend_", 0) == 0) extension_used("xeltallivclipblend");
         return id;
     }
     void procedure(const std::string& name, const Script& body, std::size_t index) {
@@ -486,6 +487,11 @@ Json Project::build() {
     Json result{{"targets", Json::array({std::move(stage), std::move(sprite)})}, {"monitors", Json::array()},
                 {"extensions", std::move(builder.extensions)},
                 {"meta", Json{{"semver", "3.0.0"}, {"vm", "11.0.0"}, {"agent", "s-C-ratch++"}}}};
+    for (const auto& extension : result["extensions"]) {
+        if (extension == "xeltallivclipblend")
+            result["extensionURLs"]["xeltallivclipblend"] =
+                "https://extensions.turbowarp.org/Xeltalliv/clippingblending.js";
+    }
     if (!debug_map.empty()) {
         debug_map["points"] = std::move(builder.debug_points);
         const auto checksum = archive::checksum(result.dump());

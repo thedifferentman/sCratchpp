@@ -12,7 +12,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import scrate_build
-from scrate_shapes import fonts
+from scrate_shapes import clipping, fonts
 from scrate_shapes.fonts import PRESETS, repertoire
 
 
@@ -32,7 +32,7 @@ class ShapesTests(unittest.TestCase):
     def prepare(self, options="", dependency=True):
         config = 'version=1\n[package]\nname="test"\n'
         if dependency:
-            config += '[dependencies]\nshapes={path="dep",version="0.1.1"}\n'
+            config += '[dependencies]\nshapes={path="dep",version="0.1.3"}\n'
         self.manifest.write_text(config + options, encoding="utf8")
         flags, _, src, includes, _, _ = scrate_build.prepare_project_resources(
             self.manifest, {}, self.build, {}, offline=True
@@ -59,7 +59,8 @@ class ShapesTests(unittest.TestCase):
 
     def test_nuklear_registry_enables_shapes_transitively(self):
         self.manifest.write_text(
-            'version=1\n[package]\nname="test"\n[dependencies]\nnuklear="0.1.0"\n',
+            'version=1\n[package]\nname="test"\n[dependencies]\nnuklear="0.1.2"\n'
+            '[shapes]\nclipping="turbowarp"\n',
             encoding="utf8",
         )
         _, _, sources, includes, _, _ = scrate_build.prepare_project_resources(
@@ -74,12 +75,33 @@ class ShapesTests(unittest.TestCase):
         lock = json.loads((self.root / "scrate.lock").read_text(encoding="utf8"))
         self.assertEqual(
             [(pkg["name"], pkg["version"]) for pkg in lock["packages"]],
-            [("shapes", "0.1.1"), ("nuklear", "0.1.0")],
+            [("shapes", "0.1.3"), ("nuklear", "0.1.2")],
         )
         self.assertEqual([p.name for p in sources], ["shapes.cpp"])
         self.assertIn(self.build / "generated/shapes", includes)
         for header in ("nuklear/nuklear.hpp", "nuklear/nuklear.h", "shapes/shapes.hpp"):
             self.assertTrue(any((p / header).is_file() for p in includes), header)
+        code = (self.build / "generated/shapes/scrate_shapes.inc").read_text(
+            encoding="utf8"
+        )
+        self.assertIn("xeltallivclipblend_setClipbox", code)
+
+    def test_old_adapter_does_not_silently_ignore_clipping(self):
+        self.manifest.write_text(
+            'version=1\n[package]\nname="test"\n[dependencies]\nnuklear="0.1.0"\n'
+            '[shapes]\nclipping="discard"\n',
+            encoding="utf8",
+        )
+        with self.assertRaisesRegex(ValueError, "Shapes >= 0.1.2"):
+            scrate_build.prepare_project_resources(
+                self.manifest,
+                {},
+                self.build,
+                {},
+                offline=True,
+                registry=str(ROOT / "website/dist"),
+                cache_dir=self.root / "cache",
+            )
 
     def test_numbering_and_options(self):
         pack, asm = self.prepare("""
@@ -138,6 +160,8 @@ file="dep/resources/dot.png"
 
     def test_invalid(self):
         for config in (
+            "[shapes]\nclipping='ignore'",
+            "[shapes]\nclipping=false",
             "[shapes]\nunknown=5",
             "[shapes.geometry]\nellipse_levels=0",
             "[shapes.geometry]\nround_rect_levels=1",
@@ -169,7 +193,9 @@ file="dep/resources/dot.png"
         with patch.object(fonts, "atlas") as atlas:
             for mode in (None, "normal", "compat"):
                 options = {} if mode is None else {"mode": mode}
-                asm = fonts.generate(None, self.root, options)
+                asm = fonts.generate(
+                    None, self.root, options, clipping.Clip("discard", {})
+                )
                 self.assertEqual(atlas.call_args.args[-1], mode or "normal")
                 if mode is None:
                     default = asm
@@ -177,6 +203,36 @@ file="dep/resources/dot.png"
                 self.assertIn('OPERATOR="atan"', asm)
                 self.assertIn("motion_pointindirection", asm)
                 self.assertIn("looks_setsizeto", asm)
+
+    def test_clipping_policies(self):
+        _, default = self.prepare()
+        _, tw = self.prepare('[shapes]\nclipping="turbowarp"')
+        _, discard = self.prepare('[shapes]\nclipping="discard"')
+        self.assertEqual(default, discard)
+        self.assertNotIn("xeltallivclipblend", discard)
+        self.assertIn("__scl_sh_clipSkip", discard)
+        self.assertNotIn("__scl_sh_clipSkip", tw)
+        self.assertIn("xeltallivclipblend_setClipbox", tw)
+        self.assertIn("xeltallivclipblend_clearClipbox", tw)
+
+    def test_image_region_and_paths(self):
+        for mode in ("discard", "turbowarp"):
+            _, asm = self.prepare(
+                f'[shapes]\nclipping="{mode}"\n[[shapes.images]]\nfile="logo.svg"'
+            )
+            kernels = {line.split()[1]: line for line in asm.splitlines()}
+            region = kernels["SH_REGION"]
+            self.assertIn("__scl_sh_atlasW", region)
+            self.assertEqual(region.count("pen_stamp;"), 1)
+            for name in ("SH_CURVED", "SH_STROKE", "SH_FAN"):
+                self.assertIn("control_repeat", kernels[name])
+            if mode == "discard":
+                self.assertNotIn("xeltallivclipblend", region)
+                self.assertIn("__scl_sh_clipSkip", kernels["SH_STROKE"])
+            else:
+                self.assertEqual(region.count("xeltallivclipblend_setClipbox"), 2)
+                self.assertIn("xeltallivclipblend_clearClipbox", region)
+                self.assertNotIn("__scl_sh_clipSkip", kernels["SH_STROKE"])
 
     def test_switch_modes_in_same_build(self):
         # Use real masks if the optional toolchain has been provisioned.

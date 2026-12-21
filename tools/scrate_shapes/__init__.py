@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from . import geometry, polygon
+from . import clipping, geometry, paths, polygon
 from .blocks import (
     PREFIX,
     append,
@@ -108,7 +108,7 @@ def quad(flat):
     return code + reset("mesh") + append("mesh", *values[:6], *values[:2], *values[4:])
 
 
-def kernels(pack, settings, options):
+def kernels(pack, settings, options, clip):
     width, height = settings.get("stage_width", 480), settings.get("stage_height", 360)
     if type(width) != int or width <= 0 or type(height) != int or height <= 0:
         raise ValueError("Shapes requires positive integer stage dimensions")
@@ -123,13 +123,19 @@ def kernels(pack, settings, options):
         raise ValueError(
             "ellipse_levels must be 64/128/208 and round_rect_levels 33/81"
         )
-    code = geometry.assets(pack, bins, levels)
+    code = geometry.assets(pack, bins, levels, clip)
     color = put(alpha="floor(rgb/16777216)%256") + "pen_penUp;"
     pen_color = pen_path() + f"pen_setPenColorToColor COLOR={expr('rgb')};"
-    code["INIT"] = init(width, height)
+    code["SET_CLIP"] = clip.set_box()
+    code["CLEAR_CLIP"] = clip.clear()
+    code["INIT"] = clip.clear() + init(width, height)
     code["COLOR"] = args("rgb") + color
     code["INK"] = ink()
-    code["TRIANGLE"] = args("ax ay bx by cx cy rgb") + color
+    code["TRIANGLE"] = (
+        args("ax ay bx by cx cy rgb")
+        + color
+        + clip.mesh(clipping.points("abc", "0", "0"))
+    )
     code["OUTLINE"] = pen_color + mesh(geometry.outline())
     code["SLICES"] = (
         branch("not zoom>0", put(zoom=1))
@@ -148,36 +154,53 @@ def kernels(pack, settings, options):
         + branch("2*radius>minor", put(radius="minor/2"))
     )
     code["FRAME"] = pen_color + geometry.frame()
-    code["QUAD"] = args("x y w h rgb") + color + quad(False)
+    code["QUAD"] = (
+        args("x y w h rgb")
+        + color
+        + quad(False)
+        + clip.mesh(clipping.outside("x", "y", "x+w", "y+h"))
+    )
     line = args("ax ay bx by width rgb") + color
-    code["FLAT"] = line + quad(True)
-    code["LINE"] = (
-        line
-        + pen_color
+    code["FLAT"] = (
+        line + quad(True) + clip.mesh(clipping.points("ab", "abs(u)", "abs(v)"))
+    )
+    code["LINE"] = line + clip.stroke(
+        "ab",
+        pen_color
         + pen("width")
         + move("ax", "ay")
         + branch("ax==bx and ay==by", "pen_penDown;", begin_stroke() + move("bx", "by"))
-        + "pen_penUp;"
+        + "pen_penUp;",
     )
     code["CIRCLE"] = (
         args("x y radius rgb")
         + color
-        + pen_color
-        + pen("2*radius")
-        + move("x", "y")
-        + "pen_penDown;pen_penUp;"
+        + clip.circle(
+            pen_color + pen("2*radius") + move("x", "y") + "pen_penDown;pen_penUp;"
+        )
     )
     code["CURVE"] = (
         args("ax ay bx by cx cy dx dy width rgb geometric")
         + color
-        + pen_color
-        + pen("width")
-        + geometry.curve()
+        + clip.stroke("abcd", pen_color + pen("width") + geometry.curve())
     )
-    code["START"] = args("rgb") + color + reset("xs", "ys")
-    code["PUSH"] = args("x y") + branch(
-        "len(xs)==0 or not x==xs[len(xs)] or not y==ys[len(ys)]",
-        append("xs", "x") + append("ys", "y"),
+    code["START"] = args("rgb") + color + reset("xs", "ys") + clip.start_polygon()
+    code["PATH_ALPHA"] = f'%0 = data_variable VARIABLE="{PREFIX}alpha";'
+    code["STROKE"] = args("width closed") + paths.stroke(clip)
+    code["CURVED"] = (
+        args("x y w h radius sector start span")
+        + put(angle="start*0.00005729577951308232", sweep="span*0.00005729577951308232")
+        + branch("sector==0", put(angle=0, sweep=360))
+        + paths.curved()
+    )
+    code["FAN"] = paths.fan(clip)
+    code["PUSH"] = (
+        args("x y")
+        + clip.vertex()
+        + branch(
+            "len(xs)==0 or not x==xs[len(xs)] or not y==ys[len(ys)]",
+            append("xs", "x") + append("ys", "y"),
+        )
     )
     code["POLYGON"] = (
         polygon.polygon() + f'%0 = data_variable VARIABLE="{PREFIX}simple";'
@@ -188,6 +211,10 @@ def kernels(pack, settings, options):
         + branch("band<len(levels)", put(more=1))
         + f'%0 = data_variable VARIABLE="{PREFIX}more";'
     )
+    for name in ("OUTLINE", "SLICES"):
+        code[name] = clip.draw_mesh(code[name])
+    for name in ("FRAME", "CAPS"):
+        code[name] = clip.box(code[name])
     return code
 
 
@@ -198,7 +225,9 @@ def validate(obj, allowed, key):
 
 
 def prepare(root, config, folder, base, builder):
-    opts = validate(config.get("shapes", {}), ("geometry", "font", "images"), "shapes")
+    opts = validate(
+        config.get("shapes", {}), ("geometry", "font", "images", "clipping"), "shapes"
+    )
     geo = validate(
         opts.get("geometry", {}),
         ("ellipse_levels", "round_rect_levels"),
@@ -206,21 +235,25 @@ def prepare(root, config, folder, base, builder):
     )
     settings = validate_settings(config.get("turbowarp", {}))
     pack = Pack(folder, base)
-    code = kernels(pack, settings, geo)
+    clip = clipping.Clip(opts.get("clipping", "discard"), settings)
+    code = kernels(pack, settings, geo, clip)
     images = opts.get("images", [])
     if not isinstance(images, list):  # CLI manifest errors are ValueError.
         raise ValueError("Use [[shapes.images]] for each image")  # noqa: TRY004
     if images:
         from .images import generate
 
-        code["IMAGE"] = generate(pack, root, images, builder)
+        code.update(generate(pack, root, images, builder, clip))
     if "font" in opts:
-        from .fonts import generate
+        from .fonts import generate, measure
 
-        code["TEXT"] = generate(pack, root, opts["font"])
+        code["TEXT"] = generate(pack, root, opts["font"], clip)
+        code["MEASURE"] = measure(opts["font"])
     # Bounds only. Never stamp this SVG or allocate a large bitmap for it.
     pack.svg("travel", 32768, 32768, '<rect width="32768" height="32768"/>')
     header = [
+        f"#define SCRPP_SHAPES_STAGE_WIDTH {clip.width}",
+        f"#define SCRPP_SHAPES_STAGE_HEIGHT {clip.height}",
         f"#define SCRPP_SHAPES_IMAGE_COUNT {len(images)}",
         f"#define SCRPP_SHAPES_FONT {int('font' in opts)}",
     ]

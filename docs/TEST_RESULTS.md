@@ -129,8 +129,8 @@ Masked fixture 的声明已由本机 Clang 22.1.8 解析确认，使用不带旧
 | `negative/machine_asm.ll` | x86 机器汇编不是支持的 Scratch 汇编 |
 | `negative/invalid_ssa.ll` | LLVM Verifier 检出定义不支配使用 |
 | `negative/unused_asm_suffix.ll` | `globaldce` 之前仍须检查未使用函数中的完整汇编模板，不能隐藏第二条非法机器指令 |
-| `negative/float_half.ll` | 当前浮点降级范围为 IEEE float/double |
-| `negative/float_wide_integer.ll` | 整数到浮点转换超出当前 1…64 位输入支持范围 |
+| `negative/float_format.ll` | 拒绝尚未实现的 fp128 运算并指出支持的格式 |
+| `negative/float_constrained.ll` | 受约束浮点缺少动态舍入和异常状态支持，诊断定位到调用指令 |
 | `varargs_negative_windows.ll` | 当前变参 ABI 只支持规定的 x86-64 System V 配置 |
 | `varargs_negative_aggregate.ll` | 当前变参配置拒绝聚合、向量及未支持的宽参数 |
 | `negative/oversized_alloca.ll` | 4 GiB 分配类型的大小在窄化前触发容量诊断，不能截断为零 |

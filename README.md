@@ -1,162 +1,101 @@
+<img src="logo.svg" alt="s·C·ratch++" width="640">
+
 # s·C·ratch++
 
-将 LLVM IR 编译成原版 Scratch 3 项目的 C++ 编译器。输出为 `.sb3`，使用官方积木；主要面向 TurboWarp，同时通过原版 Scratch VM 验证。
+把 C++ 编译成可以在 Scratch 3 和 TurboWarp 打开的 **`.sb3` 作品**。Clang 生成 LLVM IR，`scratch-llvm` 将运算、访存和控制流编译为官方积木。生成的作品可独立运行。
 
-项目采用真实 LLVM 解析、验证和链接，字节列表内存、精确逐字节整数运算、函数指针二分分派和 warp 自定义积木。它生成实际运算积木，不在项目中逐条解释 LLVM 指令。
+[安装指南](docs/QUICKSTART.md) · [scrate 命令](docs/SCRATE.md) · [编译器参考](docs/COMPILER.md) · [示例](template/examples) · [调试器](debugger/README.md)
 
-后端的基本操作已采用 [共享槽位运行时](docs/SLOT_RUNTIME.md)：指令调用传递 SSA 槽位地址，复用数值和访存过程；常量、槽位视图及 phi 复制计划由编译器处理。原有精确类型、字节内存和 SoftFloat 语义保持不变。
+## 第一幅图
 
-资源由独立的 `sCrpp.toml` 声明并链接，全部挂在唯一的 `Program` 角色上。PNG 保留原始像素并封装成 SVG；模板自动生成 `scratch.cpp`，提供造型切换、显示/隐藏和图章接口。`scratch::set_string` 将 UTF-8 文本写入 Scratch 变量 `__scl_string`，支持中文及 emoji。参见 [资源使用说明](docs/RESOURCES.md) 和 [模板示例](template/examples/resources.cpp)。资源清单处理需要 Python 3.11 或更新版本。
-
-[scrate](docs/SCRATE.md) 统一提供 `build/run/debug`、固定版本包管理、本地依赖、锁文件、下载校验和离线构建，默认静态仓库为 `https://scrate.shapy.cn`。[控制台](include/console/README.md)、[事件](include/events/README.md)、[PTE 字库](include/pte/README.md) 都是普通包，通过项目 `[dependencies]` 接入；基础 SDK 继续自动提供 C++ 标准库。模板固定使用 Console 0.3.0（依赖 Events、PTE 和 Triangle）；标准流需要目标 SDK ABI 2。用法见 [控制台示例](template/examples/console.cpp)，Console 可接入 `std::cin/cout/cerr/clog`，详见 [iostream 首版](docs/IOSTREAM.md)。
-
-事件库还支持键盘按下回调。控制台提供 `read_line()` 及 `begin_input/try_read_line`，回车提交。TW 使用 Backspace 删除，并按采集时的 Shift 状态区分字母大小写；原版使用反斜杠 `\` 删除、字母大写。`scratch.hpp` 提供 `scratch::is_turbowarp()`。行输入仍限 ASCII；标准流适配已通过 Console 0.2.0 提供。见 [行输入示例](template/examples/console_input.cpp)。
-
-共享槽位改造的对照测量中，模板在相同 O2 与裁剪设置下由 131,100 块降至 20,521 块；验证与性能测量见 [槽位运行时验证记录](docs/SLOT_RUNTIME_RESULTS.md)。
-
-完整设计见 [DESIGN.md](DESIGN.md)。实际测试记录见 [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md)。设计路线中的功能不自动等于当前支持能力，以下以实现为准。
-
-2026-09-13 的宿主验证见 [跨平台验证记录](docs/CROSS_PLATFORM.md)：当时 Linux 和独立 Windows Clang 构建均通过 50 组回归。后续 iostream、播放器和控制台更新另有 Windows 验证，不能将旧记录视为当前版本的完整跨平台验收。当前交付检查见 [发布检查](docs/RELEASE_READINESS.md)。
-
-## 新用户入口
-
-这是开发者 Alpha。首次从源码使用请按 [安装快速入门](docs/QUICKSTART.md) 完成工具链准备、构建、安装、复制模板和 VS Code 扩展安装。Git 仓库不包含编译好的 Clang、scratch-llvm、目标 bitcode 或 VSIX；这些通过准备脚本下载或本地构建生成。`pip install .` 只安装 scrate，不替代完整编译器安装。
-
-## 构建
-
-宿主构建使用 **Clang＋libc++＋LLD＋Ninja**，不依赖 Visual Studio。已经实际验证 Linux x86_64 与独立 Windows Clang SDK；macOS 提供平台代码和配置路径，尚未实机验证。完整准备、安装与配置说明见 [跨平台构建](docs/BUILDING.md)。
-
-需要：
-
-- Clang GNU 风格驱动、C++17 标准库与 ABI 库、LLD、Ninja、CMake 3.24 或更新版本。
-- LLVM 22.1 系列的 C API 共享库及链接库，通过 `LLVM_ROOT` 或显式路径提供。
-- Python 与配套 Clang，用于从随附的纯 C 源码构建精确浮点运行时。
-- 若运行真实 VM 测试，还需 Node.js 20 或更新版本及测试依赖。
+安装完整工具链后，在终端中运行以下命令。画笔示例无需下载第三方包。如果已在空目录里，可以直接执行 `scrate new`，详见[原地创建和自动切换目录](docs/SCRATE.md#自动进入新目录)。
 
 ```sh
-cmake --preset clang
-cmake --build --preset clang --parallel 6
+scrate new spiral
+cd spiral  # 已启用自动切换目录时跳过这一步
+scrate doctor
+scrate build --offline
+scrate run --local --no-build
 ```
 
-编译器位于 `build/clang/scratch-llvm`，Windows 加 `.exe` 后缀。CMake 会构建并复制 `scratch-float.bc` 和许可；Windows 自动复制实际依赖的 SDK DLL，Linux/macOS 使用配置好的共享库路径。浮点运行时不包含宿主浮点指令或机器汇编；它也通过同一字节后端编译。
+浏览器会显示蓝色螺旋线。打开 `src/main.cpp`，调整每一步的角度，再运行 `scrate run --local`。
 
-可独立准备完整工具链，不修改系统软件：
+```cpp
+for (int length = 4; length <= 168; length += 2) {
+    scratch::move(length);
+    scratch::turn_right(91);
+}
+```
+
+输出在 `build/project.sb3`。可直接导入 Scratch 或 TurboWarp，点击绿旗运行。命令行播放器需要 Node.js 20+。用 `scrate inspect` 查看积木数、造型、变量和文件大小。
+
+## 从源码安装
+
+当前为开发者 Alpha。需要 Clang 22.1、LLVM C API、LLD、CMake 3.24+、Ninja 和 Python 3.11+。Windows 独立工具链准备脚本要求 Python 3.14+。在仓库根目录执行下列 PowerShell 命令。
 
 ```powershell
-# Windows x64：Clang、libc++、LLD、MinGW CRT、LLVM C API、CMake、Ninja
 python tools/bootstrap_windows.py
 . ./build/toolchains/windows/activate.ps1
+cmake --preset clang
+cmake --build --preset clang --parallel 6
+cmake --install build/clang --prefix build/install
+python -m pip install .
+$env:PATH = (Join-Path $PWD 'build/install/bin') + ';' + $env:PATH
 ```
 
-```sh
-# Ubuntu 24.04 x86_64：校验官方包并解包到用户缓存，无需 sudo
-python3 tools/bootstrap_linux.py --with-node
-. "$HOME/.cache/scratch-llvm/llvm-22.1.8-noble/activate.sh"
-```
+新终端中重新激活工具链并设置 PATH。安装时保留整个 `bin/` 和 `share/` 目录。单独执行 `pip install .` 只提供 scrate 客户端。Linux 准备方式、自定义 SDK 和 macOS 验证状态见[跨平台构建](docs/BUILDING.md)。
 
-仅构建整数后端时可传 `-DSCRATCH_BUILD_FLOAT_RUNTIME=OFF`。此时涉及需要运行时的浮点操作会要求提供 `--float-runtime`，不会退化为不精确计算。
+## 开发流程
 
-切换宿主或工具链时使用新构建目录。旧 `build/native` 为历史 MSVC 产物，不再作为默认构建或测试入口。
-
-## 编译和运行
-
-```sh
-./build/clang/scratch-llvm tests/fixtures/integer.ll -o build/integer.sb3
-./build/clang/scratch-llvm first.ll second.bc -o build/linked.sb3
-```
-
-本文通用命令在 Windows 上给可执行文件加 `.exe` 后缀即可。
-
-在 Scratch 或 TurboWarp 中上传生成的 `.sb3`，点击绿旗。程序完成后，执行角色中可检查：
-
-- `__scl_status`：`done` 或具体错误状态。
-- `return_bytes`：`main` 返回值的低字节优先位模式。
-- `exit_code`：不超过四字节的返回值按无符号数汇总；更宽的返回值以 `return_bytes` 为准。
-
-每次绿旗重新初始化内存和执行状态。内部列表和变量默认没有监视器，以免监视器更新干扰运行。
-
-支持 `main()` 和 `main(i32, ptr)` 入口。后者的 `argv[0]` 为 `program`，字符串按 UTF-8 字节写入内存，指针数组以空指针结尾：
-
-```sh
-./build/clang/scratch-llvm program.ll -o build/program.sb3 --arg "你好" --arg 123
-./build/clang/scratch-llvm program.ll -o build/program.sb3 -- "你好" 123
-```
-
-其他选项：
-
-```text
---dump-ir path.json    导出规范化、完成必要降级的后端输入
---debug-map path.json  导出源码、IR、槽位和积木位置映射，不插入调试积木
---resources path.json 链接已准备的独立资源包，可重复传入
---turbowarp-settings path.json 覆盖 SB3 中保存的 TurboWarp 设置（与模板 [turbowarp] 同名字段）
---passes pipeline     指定 LLVM 优化流水线；默认不额外执行用户优化
---whole-program       最终程序内部化和全局死代码裁剪；自动保留入口及所需浮点辅助函数
---data-layout layout  为缺失布局的模块显式提供布局
---memory bytes        程序内存容量，1024～200000，默认65536
---float-runtime path  指定兼容的浮点运行时bitcode
---runtime-dir path    指定同时包含bitcode和许可证的目录
---version             查看编译器版本
---help                查看帮助
-```
-
-输入缺少 DataLayout 时会明确报错。普通输入模块需具有匹配的布局与目标配置；编译器自己的浮点运行时在逐类型验证兼容后才归一布局并参与 LLVM 链接。
-
-VS Code 模板默认使用 `--passes 'default<O2>' --whole-program`。该模式在每次 LLVM 链接与优化后，从实际入口集合生成内部化保留名单，再执行 `globaldce`；包括浮点降级前暂时没有调用者的辅助入口。它面向完整程序，不能用于需要继续向外导出任意函数的库构建。未启用时保持原有保守裁剪行为。
-
-支持 `cmake --install build/clang --prefix ...`。程序从实际可执行位置或安装数据目录查找运行时，不再依赖当前工作目录；也可用 `SCRATCH_RUNTIME_DIR` 指定。显式错误路径会报错，不能静默加载另一份运行时。
-
-## 从 C 生成输入
-
-VS Code 用户可复制 [template/](template/README.md) 作为 C++ 工程，配置工具路径后按 `Ctrl+Shift+B` 生成 `.sb3`；模板包含画笔示例、多源文件构建及代码补全配置。
-
-模板同时提供 `Scratch: Debug` 任务和 F5 调试配置，以及 `Scratch: Run in TurboWarp` 直接运行配置。安装随附的 VSIX 后，真实 LLDB 通过 IR 远程目标控制 TW 解释器，支持动态源码断点、暂停/继续、源码单步、调用栈及基本变量。调试自动关闭 TW 编译，不依赖 Debugger 插件。VS Code 使用随扩展提供的 TurboWarp Scaffolding 0.4.0；外部浏览器入口在连接时检查接口兼容性。安装及首版限制见 [调试器说明](debugger/README.md)。
-
-C 示例无需系统头文件或标准库：
-
-```sh
-cmake -E make_directory build/examples
-clang --target=x86_64-unknown-linux-gnu -S -emit-llvm -O1 examples/fibonacci.c -o build/examples/fibonacci.ll
-./build/clang/scratch-llvm build/examples/fibonacci.ll -o build/examples/fibonacci.sb3
-```
-
-`fibonacci.sb3` 的结果为 144。画笔示例使用同样流程：
-
-```sh
-clang --target=x86_64-unknown-linux-gnu -S -emit-llvm -O1 examples/pen_spiral.c -o build/examples/pen_spiral.ll
-./build/clang/scratch-llvm build/examples/pen_spiral.ll -o build/examples/pen_spiral.sb3
-```
-
-Scratch 汇编使用官方 opcode，不加额外前缀；可使用命名输入、嵌套 reporter、条件与循环子脚本。详见 [汇编接口](docs/ASSEMBLY.md)。机器汇编即使位于不可达函数中，也会在优化前被拒绝。
-
-## 当前支持范围
-
-默认构建同时提供 `build/clang/stdlib/`：固定 libc++ 22.1.8 的目标头文件和基础 C/C++ 运行库。它在 LLVM 层链接，不使用宿主标准库二进制。VS Code 模板自动发现 SDK，可以直接包含 `<vector>`、`<string>`、`<map>`、`<algorithm>` 等头文件；`<console/console.hpp>` 等可选包头文件由 scrate 依赖提供。工具链需要 Python 3.11+；修改基础运行时后重建 SDK，修改本地包则重新构建项目以更新锁文件。
-
-这批实现包括可回收的 16 KiB 堆、对齐分配、`new/delete`、基础内存和窄字符串函数、全局/局部静态对象生命周期、`atexit/exit` 与终止式错误处理。配置禁用异常、RTTI 和线程；已提供固定 C locale 的窄字符标准流，完整数学库及虚拟文件系统仍待后续实现。独立的画笔控制台通过自身接口提供输入输出。具体接口、容量和限制见 [目标基础运行库](runtime/stdlib/README.md)。
-
-可单独执行 `python tools/build_stdlib.py --clang /path/to/clang --output-dir build/stdlib`。CMake 可用 `-DSCRATCH_BUILD_STDLIB=OFF` 关闭 SDK 构建；`SCRATCH_HEAP_BYTES` 控制目标堆容量。标准库测试为 `ctest --test-dir build/clang -R '^stdlib$' --output-on-failure`。
-
-| 范围 | 实现情况 |
+| 任务 | 命令 |
 | --- | --- |
-| 输入 | `.ll/.bc`、LLVM Verifier、多模块链接、可达性裁剪、别名与弱外部引用 |
-| 布局 | 小端、字节内存、结构体/packed结构体/数组、未对齐访问、GEP索引宽度 |
-| 整数 | 任意固定 iN 的加减乘除余、比较、转换、位运算、移位；已测至257位 |
-| 浮点 | float/double及固定向量的基础运算、16种比较、FMA/sqrt/min/max等；整数转换目前至64位 |
-| 控制流 | 分支、switch、循环、phi并行复制、基本块状态分派、blockaddress/indirectbr |
-| 调用 | 普通调用、递归、函数指针、聚合返回、sret/byval、有限栈空间的musttail转移 |
-| 栈 | 动态alloca、stacksave/stackrestore，与SSA存储分开回收 |
-| 变参 | SysV x86_64标量ABI，va_start/va_arg/va_copy/va_end，支持寄存器区域及溢出参数区域 |
-| 内存与全局 | load/store、memcpy/memmove/memset、全局初始化、构造/析构入口、TLS |
-| 原子 | 单执行上下文的整数atomicrmw/cmpxchg/load/store/fence；保留volatile访问 |
-| 向量 | 固定整数向量、通道操作、shuffle、整数intrinsic、整数reduce；字节对齐通道的masked访存 |
-| intrinsic | 位计数、字节/位反转、整数min/max、溢出/饱和算术、funnel shift等 |
-| 汇编与项目 | 官方积木方言、空汇编屏障、画笔扩展、单执行角色、warp、确定性SB3与许可附件 |
+| 创建宿主终端项目 | `scrate new sums --example terminal` |
+| 创建可独立运行的画笔控制台项目 | `scrate new sums --example console` |
+| 下载精确版本依赖并保存锁文件 | `scrate install` |
+| 检查工具路径与 SDK | `scrate doctor --json` |
+| 并行编译，复用未变的 bitcode | `scrate build -j 4 --incremental` |
+| 按锁文件离线构建 | `scrate build --offline --locked` |
+| 输出源码映射 | `scrate build --debug` |
+| 启动 LLDB 源码调试 | `scrate debug` |
+| 查看任意本地作品的统计信息 | `scrate inspect path/to/project.sb3 --json` |
 
-当前边界包括：大端和非普通地址空间、函数prefix/prologue、地址零有效配置、异常/funclet/SJLJ、preallocated/inalloca、callbr、部分operand bundle、变参聚合分类和变参musttail、特殊浮点格式和constrained FP、GC及其他延后机制。它们需要独立实现与验收；当前遇到会给出诊断。
+使用 VS Code 时，可复制[完整模板](template/README.md)。按 `Ctrl+Shift+B` 构建，安装随附扩展后按 `Ctrl+F5` 运行，按 `F5` 调试。调试还需要 LLDB 和配套工具。
 
-未提供的普通函数定义不会被按名字伪装成运行时实现。标准库、文件系统、线程、网络等接口需要另外链接或适配，不能因为 IR 能解析就宣称对应库可运行。完整 Clang 自举尚未验证。
+### 库和资源
 
-## 测试
+项目配置写在 `sCrpp.toml`。在已有的 `[dependencies]` 中添加对应行，运行 `scrate install`，将生成的 `scrate.lock` 一并提交。默认[包仓库](https://scrate.shapy.cn)使用静态索引，也可使用[本地路径和自托管仓库](docs/SCRATE.md)。
+
+| 包 | 用途 |
+| --- | --- |
+| [console](include/console/README.md) | 画笔控制台、行输入、滚屏和 [C++ 标准流](docs/IOSTREAM.md)，0.3.0 依赖 events、pte、triangle |
+| [events](include/events/README.md) | 键盘、滚轮事件与回调 |
+| [nuklear](include/nuklear/README.md) | 即时模式界面，依赖 Shapes 0.1.1，见[日食模拟](examples/nuklear/README.md) |
+| [pte](include/pte/README.md) | 用画笔绘制文本 |
+| [shapes](include/shapes/README.md) | 独立 SB3 的几何、透明填充、文字和图片，见[绘图示例](examples/shapes/src/main.cpp)和 [Nuklear 交互实验](examples/nuklear/README.md) |
+| [triangle](include/triangle/README.md) | 三角形与矩形填充 |
+| [var](include/var/README.md) | 在一个虚拟地址槽中存储 Scratch 原生数值 |
+
+[资源清单](docs/RESOURCES.md)可链接造型、列表及事件。资源挂在单个 `Program` 角色上。可通过 `scratch.hpp` 切换造型、移动、盖章，或用 `scratch::set_string` 传递 UTF-8 文本。[资源示例](template/examples/resources.cpp)和[行输入示例](template/examples/console_input.cpp)展示了完整用法。
+
+## 编译器与运行时
+
+已有 LLVM IR 或 bitcode 时，可以绕过项目构建步骤。
+
+```sh
+scratch-llvm tests/fixtures/integer.ll -o integer.sb3
+scrate inspect integer.sb3
+```
+
+示例运行结束后，`Program` 角色的 `__scl_status` 为 `done`，`exit_code` 为 `207`。默认启用可用的 zlib 压缩，`--store` 可生成未压缩的 ZIP 条目。压缩只改变文件体积，积木数量与运行语义保持一致。
+
+- [编译器参考](docs/COMPILER.md)涵盖命令行、LLVM 布局、入口参数、支持范围和诊断边界。
+- [共享槽位运行时](docs/SLOT_RUNTIME.md)默认使用字节内存、固定位宽整数和 SoftFloat。在 `[build]` 中可分别为 `integer_mode` 和 `float_mode` 选择 `strict`、`fast` 或 `ultra`。切换前请查看[精度限制和实测性能](docs/SLOT_RUNTIME.md#数值运行时)。[设计文档](DESIGN.md)记录架构和规划。
+- [目标 SDK](runtime/stdlib/README.md)包含 libc++ 头文件和基础运行库。在 `sCrpp.toml` 的 `[build]` 中设置 `exceptions = true` 可启用 [C++ 异常](runtime/stdlib/README.md#异常处理)。默认关闭异常，不提供完整 RTTI、线程和通用文件系统。画笔控制台行输入限 ASCII。无 console 依赖时，[标准流](docs/IOSTREAM.md)默认连接支持 UTF-8 的宿主终端。
+- 大型标准库和浮点程序可能生成大量积木，首次加载和编译开销较高。可参考[体积测量](docs/SIZE_PIPELINE_RESULTS.md)、[数值对照](docs/VAR_RESULTS.md)和[槽位运行时测量](docs/SLOT_RUNTIME_RESULTS.md)。
+
+## 验证与贡献
+
+在仓库根目录激活工具链，先安装 VM 测试依赖再配置 CMake。部分测试仅在配置时发现 Node.js 和测试依赖后注册。
 
 ```sh
 npm --prefix tests ci --ignore-scripts
@@ -165,28 +104,8 @@ cmake --build --preset clang --parallel 6
 ctest --preset clang
 ```
 
-也可以独立运行：
+完整套件包含 C++ 单元测试、工具链和包管理、真实 Scratch VM、TurboWarp、调试映射及诊断负例。无渲染器的 VM 测试只检查执行结果。维护静态仓库时请运行 `python website/build_catalog.py --check`，详见[站点说明](website/README.md)。
 
-```sh
-npm --prefix tests test
-node tests/e2e.cjs --compiler build/clang/scratch-llvm --output-dir build/clang/test-output/e2e --vm both --timeout 60000
-node tests/vm_runner.cjs build/integer.sb3 --vm scratch --timeout 30000
-node tests/vm_runner.cjs build/integer.sb3 --vm turbowarp --timeout 30000
-python tools/build_float_runtime.py --host-test
-```
+## 许可
 
-测试区分精确算术参考、AST执行、真实原版VM、TurboWarp实际编译执行和诊断负例。VM测试不依赖修改后的opcode，也不通过提升默认Node堆上限掩盖资源问题。无renderer模式验证计算、资源加载和画笔操作执行，不验证绘图像素。
-
-含SoftFloat的项目仍可能具有较大的积木规模与TurboWarp首次编译成本。测试报告分别记录首次线程编译、执行阶段、输出规模与峰值内存；不能将微基准比例当作所有程序的性能倍率。
-
-## 依赖和许可
-
-- LLVM C API头：22.1.8，许可见 `third_party/llvm/LICENSE.txt`；使用系统或独立前缀内的匹配LLVM共享库。
-- nlohmann/json：3.12.0，许可见 `third_party/nlohmann/LICENSE.txt`。
-- Berkeley SoftFloat：Release 3e，固定源码和SHA-256清单见 `runtime/softfloat/`。
-- 目标 libc++、LLVM libc 和 musl 来源、补丁及许可见 `third_party/libcxx/`、`third_party/llvm-libc/`、`third_party/musl/`。
-- 离线 TurboWarp 播放器的来源及许可见 `debugger/player/vendor/`。
-- 真实VM测试依赖固定在 `tests/package-lock.json`。
-- 主项目自有代码采用 [MIT License](LICENSE)。PTE 和三角形引擎作者的引用声明见 [第三方来源与许可](THIRD_PARTY_NOTICES.md)；第三方内容保留原有许可，混合字库的字体分发依据仍需补齐。
-
-生成的含SoftFloat运行时的SB3自动包含 `licenses/SoftFloat.txt`。`tools/fetch_dependencies.py` 仅用于维护时从官方来源恢复固定版本头文件，正常构建无需运行。
+项目自有代码使用 [MIT](LICENSE)。LLVM、libc++、musl、SoftFloat、nlohmann/json、播放器及其他组件保留各自的许可。使用 SoftFloat 的作品包含 `licenses/SoftFloat.txt`。PTE 混合字库的分发依据仍需补齐，详见[第三方声明](THIRD_PARTY_NOTICES.md)和[发布检查](docs/RELEASE_READINESS.md)。

@@ -787,11 +787,11 @@ LLVM 开发库、JSON 和 ZIP 依赖的具体选型尚待构建原型确认。�
 
 本次文档编写读取了现有导出文本，没有重新运行播放器。用户已确认性能可接受；下表只整理文件中记录的中位数，不为运行设备、播放器版本或模式补填未经记录的信息。
 
-`benchmark/README.md` 仍有“结果文件属于旧版”的历史说明；本次实际读取的 `compact.txt/bytes.txt` 首行均为 `version=2,clock=dayssince2000`。这里以文件首行及数据为本次快照依据，不修改原基准文档。
+本次测量使用的 `compact.txt` 和 `bytes.txt` 首行均为 `version=2,clock=dayssince2000`。原始输出保存在本地，可按上面的基准说明重新生成项目并采样。
 
 ### 25.2 内存布局结果快照
 
-来源：[compact.txt](benchmark/compact.txt)、[bytes.txt](benchmark/bytes.txt)。配置为 N=50000、passes=2000、5 个样本，每样本 100000000 次逻辑迭代。
+以下数据取自 `compact.txt` 和 `bytes.txt`。配置为 N=50000、passes=2000、5 个样本，每样本 100000000 次逻辑迭代。
 
 | 内核 | 紧凑版中位秒数 | 字节版中位秒数 | 字节/紧凑耗时比 |
 | --- | ---: | ---: | ---: |
@@ -803,7 +803,7 @@ LLVM 开发库、JSON 和 ZIP 依赖的具体选型尚待构建原型确认。�
 
 ### 25.3 算术结果快照
 
-来源：[arith-num.txt](benchmark/arith-num.txt)、[arith-byte.txt](benchmark/arith-byte.txt)。配置为 N=4096、passes=2500、5 个样本，每样本 10240000 次运算。
+以下数据取自 `arith-num.txt` 和 `arith-byte.txt`。配置为 N=4096、passes=2500、5 个样本，每样本 10240000 次运算。
 
 | 内核 | 整值版中位秒数 | 逐字节版中位秒数 | 逐字节/整值耗时比 |
 | --- | ---: | ---: | ---: |

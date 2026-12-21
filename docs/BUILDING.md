@@ -1,6 +1,6 @@
 # Clang 跨平台构建
 
-默认构建另会生成面向 Scratch 的标准库 SDK：`build/clang/stdlib/`。它与下文用于构建编译器本身的宿主 libc++ 分开。需要同版本 Clang 22 和 `llvm-link`，所提供的独立工具链均包含它们。安装时 SDK 位于 `share/scratch-llvm/stdlib/`，包含目标头文件、bitcode、清单和许可证。参见 [基础运行库](../runtime/stdlib/README.md)。可用 `-DSCRATCH_BUILD_STDLIB=OFF` 关闭，或用 `-DSCRATCH_HEAP_BYTES=32768` 调整目标堆；总虚拟内存仍需给全局数据和调用栈留出空间。
+浮点运行时的数学模块需要同版本 llvm-link，可用 `SCRATCH_LLVM_LINK` 指定。默认构建另会生成面向 Scratch 的标准库 SDK：`build/clang/stdlib/`。它与下文用于构建编译器本身的宿主 libc++ 分开。需要同版本 Clang 22 和 `llvm-link`，所提供的独立工具链均包含它们。安装时 SDK 位于 `share/scratch-llvm/stdlib/`，包含目标头文件、bitcode、清单和许可证。参见 [基础运行库](../runtime/stdlib/README.md)。可用 `-DSCRATCH_BUILD_STDLIB=OFF` 关闭，或用 `-DSCRATCH_HEAP_BYTES=32768` 调整目标堆；总虚拟内存仍需给全局数据和调用栈留出空间。
 
 编译器宿主构建统一使用 **Clang GNU 风格驱动＋C++17 标准库＋独立链接器＋Ninja**。默认标准库是 libc++，默认链接器是 LLD。主业务逻辑不再包含 Windows API；平台差异隔离在 `src/platform.cpp`。
 
@@ -61,6 +61,7 @@ cmake --build build/my-clang --parallel 6
 | `SCRATCH_STDLIB_ROOT` | 单独准备的标准库前缀，libc++ 头位于 `include/c++/v1`，库位于 `lib`、`lib/c++` 等 |
 | `SCRATCH_LINKER` | `lld`、链接器的绝对路径，或显式 `default` |
 | `SCRATCH_CLANG_EXECUTABLE` / `SCRATCH_CLANG` | 生成 guest 浮点 bitcode 的 Clang；应使用 LLVM 22 配套版本 |
+| `SCRATCH_COMPRESS_SB3` | 默认 ON。检测到 zlib 1.2.9+ 后启用 DEFLATE，否则生成未压缩 ZIP。可通过 `ZLIB_ROOT` 指定安装前缀 |
 | `SCRATCH_BUILD_FLOAT_RUNTIME` | 默认 ON；OFF 时运行浮点程序需要另提供 bitcode |
 
 配置阶段会实际编译链接一个使用 C++17 filesystem 和异常的探针，及时发现标准库、ABI 库或链接器不完整的问题。
@@ -134,17 +135,18 @@ prefix/
   share/scratch-llvm/
     scratch-float.bc
     SoftFloat-LICENSE.txt
+    scratch-math.bc
+    musl-COPYRIGHT.txt
     stdlib/                 目标头文件、bitcode、manifest.json 和许可证
     debugger/               调试桥接及离线播放器
     tools/                  Python 工具
     libraries/              Console / Events / PTE / Triangle 源码包
     template/               可复制的项目模板，不含本机配置及构建产物
     licenses/
-  bin/scrate[.cmd]           Python 启动入口及同目录配套模块
   share/doc/s_C_ratch__/     README、设计和 docs/
 ```
 
-安装不包含 Clang、LLDB、Python、Node 或已经打包的 VSIX。将安装前缀的 `bin` 加入 PATH；完整新用户流程见 [快速入门](QUICKSTART.md)。
+在仓库根目录运行 `python -m pip install .` 安装 scrate。CMake 安装不包含 Clang、LLDB、Python、Node 或已经打包的 VSIX。将安装前缀的 `bin` 加入 PATH；完整新用户流程见 [快速入门](QUICKSTART.md)。
 
 Linux/macOS 的宿主共享库需继续存在于系统或准备好的 SDK 中，安装 RPATH 会保留对应链接路径；目前不宣称把任意 Linux/macOS 动态库环境打成完全自包含包。
 
@@ -173,4 +175,4 @@ Windows 最后一条使用 `.exe` 后缀。CMake 自动传正确的目标文件�
 
 `tools/build_float_runtime.py --host-test` 使用所选 Clang 的真实默认 target 判断宿主 ABI，并支持显式链接器/sysroot。Python 3.12 与 MinGW 宿主的差异已经通过真实运行检查；这与生成 guest bitcode 是两条独立路径。
 
-当前原版/TurboWarp 的程序语义支持范围保持不变。本次修改改变宿主构建和部署，不增加对大端、异常运行时或其他尚未支持 IR 特性的承诺。
+启用 `SCRATCH_BUILD_STDLIB` 时，SDK 同时安装默认版 `scratch-stdlib.bc` 和异常版 `scratch-stdlib-eh.bc`。构建用户项目时由 [scrate](SCRATE.md) 选择其中一个。宿主工具链的异常支持独立于该选项。

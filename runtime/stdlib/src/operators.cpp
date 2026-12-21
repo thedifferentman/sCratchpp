@@ -1,6 +1,7 @@
-// libc++ ABI surface implemented without exceptions, RTTI or host OS services.
+// libc++ ABI surface for the freestanding guest.
 #include <new>
 #include <exception>
+#include <stdexcept>
 #include <__verbose_abort>
 #include <stdlib.h>
 
@@ -14,7 +15,7 @@ void *allocate(size_t size, size_t align, bool fatal) {
         else p = malloc(size ? size : 1);
         if (p) return p;
         auto handler = allocation_failure_handler;
-        if (!handler) { if (fatal) std::terminate(); return nullptr; }
+        if (!handler) { if (fatal) std::__throw_bad_alloc(); return nullptr; }
         handler();
     }
 }
@@ -40,13 +41,21 @@ terminate_handler set_terminate(terminate_handler handler) noexcept {
 }
 terminate_handler get_terminate() noexcept { return termination_handler ? termination_handler : &abort; }
 [[noreturn]] void terminate() noexcept { get_terminate()(); abort(); }
+#if _LIBCPP_HAS_EXCEPTIONS
+[[noreturn]] void __throw_bad_alloc() { throw bad_alloc(); }
+#else
 [[noreturn]] void __throw_bad_alloc() { terminate(); }
 bool uncaught_exception() noexcept { return false; }
 int uncaught_exceptions() noexcept { return 0; }
+#endif
 _LIBCPP_END_UNVERSIONED_NAMESPACE_STD
 
 _LIBCPP_BEGIN_NAMESPACE_STD
+#if _LIBCPP_HAS_EXCEPTIONS
+[[noreturn]] void __throw_runtime_error(const char *message) { throw std::runtime_error(message); }
+#else
 [[noreturn]] void __throw_runtime_error(const char *) { std::terminate(); }
+#endif
 [[noreturn]] void __libcpp_verbose_abort(const char *, ...) noexcept { std::terminate(); }
 _LIBCPP_END_NAMESPACE_STD
 
@@ -60,6 +69,20 @@ REPLACEABLE void *operator new(size_t) __attribute__((alias("__scratch_default_n
 REPLACEABLE void *operator new[](size_t) __attribute__((alias("__scratch_default_array_new")));
 REPLACEABLE void *operator new(size_t, std::align_val_t) __attribute__((alias("__scratch_default_aligned_new")));
 REPLACEABLE void *operator new[](size_t, std::align_val_t) __attribute__((alias("__scratch_default_aligned_array_new")));
+#if _LIBCPP_HAS_EXCEPTIONS
+REPLACEABLE void *operator new(size_t n, const std::nothrow_t &) noexcept {
+    try { return ::operator new(n); } catch (...) { return nullptr; }
+}
+REPLACEABLE void *operator new[](size_t n, const std::nothrow_t &) noexcept {
+    try { return ::operator new[](n); } catch (...) { return nullptr; }
+}
+REPLACEABLE void *operator new(size_t n, std::align_val_t a, const std::nothrow_t &) noexcept {
+    try { return ::operator new(n, a); } catch (...) { return nullptr; }
+}
+REPLACEABLE void *operator new[](size_t n, std::align_val_t a, const std::nothrow_t &) noexcept {
+    try { return ::operator new[](n, a); } catch (...) { return nullptr; }
+}
+#else
 // Without unwinding, a nothrow wrapper cannot recover from a replacement's
 // allocation failure. Require matching nothrow replacements, as libc++ does.
 REPLACEABLE void *operator new(size_t size, const std::nothrow_t &) noexcept {
@@ -80,6 +103,7 @@ REPLACEABLE void *operator new[](size_t size, std::align_val_t align, const std:
         static_cast<void *(*)(size_t, std::align_val_t)>(&::operator new) != &__scratch_default_aligned_new) std::terminate();
     return allocate(size, static_cast<size_t>(align), false);
 }
+#endif
 REPLACEABLE void operator delete(void *p) noexcept { free(p); }
 REPLACEABLE void operator delete[](void *p) noexcept { ::operator delete(p); }
 REPLACEABLE void operator delete(void *p, size_t) noexcept { ::operator delete(p); }

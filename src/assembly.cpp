@@ -86,6 +86,7 @@ const std::map<std::string, Spec>& opcodes() {
         for (const auto name : {"sensing_timer", "sensing_dayssince2000", "sensing_mousex", "sensing_mousey",
                                 "sensing_loudness", "sensing_answer", "sensing_username"}) add(name, Shape::Reporter);
         add("sensing_mousedown", Shape::Boolean);
+        add("sensing_touchingcolor", Shape::Boolean, {"COLOR"});
         add("sensing_keypressed", Shape::Boolean, {"KEY_OPTION"});
         add("sensing_current", Shape::Reporter, {}, {"CURRENTMENU"});
         add("sensing_resettimer", Shape::Command, {}, {}, {}, true);

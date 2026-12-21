@@ -9,7 +9,8 @@
   "local_configuration": "include/__config_site",
   "note": "Installed upstream headers extracted from verified MSYS2 libc++ package; target __config_site replaced with Scratch configuration. No host SDK required to consume these headers.",
   "local_patches": {
-    "include/__config_site": "Enable classic locale and default rune table; narrow streams, no threads/exceptions/RTTI.",
+    "include/__config_site": "Enable classic locale, narrow streams, steady_clock and random_device. No threads or full RTTI.",
+    "include/__locale_dir/time.h": "Provide narrow C locale time facets on demand while respecting installed facets.",
     "include/iostream": "Request stream initialization only from a translation unit including iostream.",
     "src/iostream_init.h": "Remove unconditional SDK-wide stream constructor; header requests Init.",
     "src/locale.cpp": "Install classic narrow collate/ctype/codecvt/numpunct/num_get/num_put facets; named C/POSIX uses shared classic facets. Unsupported region names terminate in no-exception configuration."

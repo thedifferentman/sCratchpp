@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <inttypes.h>
 #include <locale.h>
 #include <ctype.h>
 #include <errno.h>
@@ -32,6 +33,10 @@ long long strtoll(const char*s,char**e,int b){return (long long)integer(s,e,b,tr
 long strtol(const char*s,char**e,int b){return (long)integer(s,e,b,true,LONG_MAX,(unsigned long long)LONG_MAX+1);}
 unsigned long long strtoull(const char*s,char**e,int b){return integer(s,e,b,false,ULLONG_MAX,0);}
 unsigned long strtoul(const char*s,char**e,int b){return (unsigned long)integer(s,e,b,false,ULONG_MAX,0);}
+intmax_t imaxabs(intmax_t x){return x<0?-x:x;}
+imaxdiv_t imaxdiv(intmax_t x,intmax_t y){return {x/y,x%y};}
+intmax_t strtoimax(const char*s,char**end,int base){return strtol(s,end,base);}
+uintmax_t strtoumax(const char*s,char**end,int base){return strtoul(s,end,base);}
 int atoi(const char*s){return (int)strtol(s,nullptr,10);}long atol(const char*s){return strtol(s,nullptr,10);}long long atoll(const char*s){return strtoll(s,nullptr,10);}
 float strtof(const char*s,char**e){return floating<float>(s,e);}double strtod(const char*s,char**e){return floating<double>(s,e);}
 long double strtold(const char*s,char**e){static_assert(sizeof(long double)==sizeof(double));return floating<double>(s,e);}

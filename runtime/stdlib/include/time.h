@@ -1,6 +1,6 @@
 #ifndef SCRATCH_TIME_H
 #define SCRATCH_TIME_H
-/* Types needed by chrono/atomic transitive includes, not a clock runtime. */
+/* Calendar operations use UTC and the fixed C locale. */
 #include <stddef.h>
 #include <locale.h>
 typedef long time_t;
@@ -12,6 +12,15 @@ struct timespec { time_t tv_sec; long tv_nsec; };
 #ifdef __cplusplus
 extern "C" {
 #endif
+clock_t clock(void);
+time_t time(time_t*);
+double difftime(time_t,time_t);
+int timespec_get(struct timespec*,int);
+struct tm *gmtime(const time_t*);
+struct tm *localtime(const time_t*);
+time_t mktime(struct tm*);
+char *asctime(const struct tm*);
+char *ctime(const time_t*);
 size_t strftime(char*,size_t,const char*,const struct tm*);
 size_t strftime_l(char*,size_t,const char*,const struct tm*,locale_t);
 #ifdef __cplusplus

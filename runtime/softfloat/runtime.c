@@ -97,6 +97,7 @@ uint64_t __sclr_f##BITS##_to_u64(UINT a) { \
     return (uint64_t)f##BITS##_to_ui64_r_minMag((float##BITS##_t){a}, false); \
 }
 
+SCLR_DEFINE_FLOAT(16, uint16_t, UINT16_C(0x8000), UINT16_C(0x7c00))
 SCLR_DEFINE_FLOAT(32, uint32_t, UINT32_C(0x80000000), UINT32_C(0x7f800000))
 SCLR_DEFINE_FLOAT(64, uint64_t, UINT64_C(0x8000000000000000),
                   UINT64_C(0x7ff0000000000000))
@@ -109,3 +110,42 @@ uint64_t __sclr_f32_to_f64(uint32_t a) {
 uint32_t __sclr_f64_to_f32(uint64_t a) {
     return f64_to_f32((float64_t){a}).v;
 }
+
+uint32_t __sclr_f16_to_f32(uint16_t a) { return f16_to_f32((float16_t){a}).v; }
+uint64_t __sclr_f16_to_f64(uint16_t a) { return f16_to_f64((float16_t){a}).v; }
+uint16_t __sclr_f32_to_f16(uint32_t a) { return f32_to_f16((float32_t){a}).v; }
+uint16_t __sclr_f64_to_f16(uint64_t a) { return f64_to_f16((float64_t){a}).v; }
+
+uint16_t __sclr_f32_to_bf16(uint32_t bits) {
+    if ((bits & 0x7fffffffU) > 0x7f800000U)
+        return (bits >> 16) | 0x40; /* quiet even if all payload bits are lost */
+    return (bits + 0x7fffU + ((bits >> 16) & 1)) >> 16;
+}
+
+/* Jamming in binary32 preserves the side of every bfloat midpoint, including
+ * subnormals. Narrow only once, with round-to-nearest ties-to-even. */
+static float32_t bf_widen(uint16_t a) { return (float32_t){(uint32_t)a << 16}; }
+
+#define BF_ROUND(expr) do { \
+    uint_fast8_t saved = softfloat_roundingMode; \
+    softfloat_roundingMode = softfloat_round_odd; \
+    uint32_t bits = (expr).v; \
+    softfloat_roundingMode = saved; \
+    return __sclr_f32_to_bf16(bits); \
+} while (0)
+
+uint16_t __sclr_f64_to_bf16(uint64_t a) { BF_ROUND(f64_to_f32((float64_t){a})); }
+uint16_t __sclr_bf16_sqrt(uint16_t a) { BF_ROUND(f32_sqrt(bf_widen(a))); }
+uint16_t __sclr_bf16_fma(uint16_t a, uint16_t b, uint16_t c) {
+    BF_ROUND(f32_mulAdd(bf_widen(a), bf_widen(b), bf_widen(c)));
+}
+#define BF_BINARY(op) \
+uint16_t __sclr_bf16_##op(uint16_t a, uint16_t b) { \
+    BF_ROUND(f32_##op(bf_widen(a), bf_widen(b))); \
+}
+BF_BINARY(add)
+BF_BINARY(sub)
+BF_BINARY(mul)
+BF_BINARY(div)
+#undef BF_BINARY
+#undef BF_ROUND

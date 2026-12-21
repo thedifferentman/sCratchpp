@@ -3,5 +3,10 @@
   "url": "https://git.musl-libc.org/cgit/musl/plain/src/stdio/vfprintf.c?h=v1.2.5",
   "sha256": "5ae7748a197b3c334f2b6791f8613940f27d3bac6f27bcfa73706222fff4ffa8",
   "license": "COPYRIGHT",
-  "usage": "fmt_fp and fmt_u adapted in runtime/stdlib/src/float_format.inc"
+  "usage": "fmt_fp and fmt_u adapted in runtime/stdlib/src/float_format.inc",
+  "math": {
+    "url": "https://musl.libc.org/releases/musl-1.2.5.tar.gz",
+    "sha256": "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4",
+    "usage": "Unmodified src/math subset and src/internal/libm.h for LLVM math intrinsics and the C/C++ guest SDK"
+  }
 }

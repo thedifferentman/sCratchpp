@@ -16,6 +16,9 @@ public:
     SlotMemory(Project& project, unsigned pointer_bytes, unsigned data_start, unsigned memory_size);
     void set_bounds(unsigned data_start, unsigned memory_size);
 
+    // When tagged guest stores are present, legacy operations consume raw bytes.
+    bool tagged = false;
+    void prepare(Script& body, Expr address, Expr count, bool boundary_only = false);
     Stmt copy(Expr destination, Expr source, unsigned bytes);
     Stmt copy(Expr destination, Expr source, Expr bytes);
     Stmt fill(Expr destination, Expr byte, unsigned bytes);

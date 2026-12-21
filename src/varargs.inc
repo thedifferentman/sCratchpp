@@ -73,21 +73,6 @@
         out.push_back(slot_memory.encode(add(base,layout.header+8),add(base,layout.overflow+layout.named_overflow),8));
         out.push_back(slot_memory.encode(add(base,layout.header+16),add(base,layout.registers),8));
     }
-    void shared_varargs_call(const Json& instruction,Expr destination,Script& out) {
-        Json model=instruction;model.erase("id");model.erase("callee");model["op"]="pack_varargs";
-        std::vector<Expr> arguments={destination};std::vector<std::string> parameters={"D"};
-        for(unsigned n=0;n<model.at("operands").size();++n) {
-            arguments.push_back(operand_slot(instruction.at("operands")[n],out));
-            auto name="A"+std::to_string(n);parameters.push_back(name);
-            model["operands"][n]={{"kind","runtime_slot"},{"type",instruction.at("operands")[n].at("type")},{"address",arg(name)}};
-        }
-        const auto key=model.dump();auto found=runtime_operations.find(key);std::string name;
-        if(found==runtime_operations.end()) {
-            name="__scl_rt_va_pack_"+std::to_string(runtime_operations.size());runtime_operations[key]=name;
-            Script body;write_varargs_call(model,arg("D"),body);project.procedure(name,parameters,std::move(body));
-        }else name=found->second;
-        out.push_back(call(name,arguments));
-    }
     bool varargs_intrinsic(const Json& instruction,const std::string& name,Script& out) {
         if(!starts(name,"llvm.va_start") && !starts(name,"llvm.va_copy") && !starts(name,"llvm.va_end"))return false;
         require_sysv_varargs();
@@ -108,6 +93,7 @@
         require_sysv_varargs();
         const auto& type=instruction.at("type");const bool floating=varargs_fp(type);
         auto descriptor=checked_address(value(instruction.at("operands").at(0),out),24,out);
+        slot_memory.prepare(out,descriptor,24);
         auto field=save(add(descriptor,floating?4:0),out,"va_field");
         auto offset=small(read(field,4),out,"va_list register offset");
         Script registers,overflow;

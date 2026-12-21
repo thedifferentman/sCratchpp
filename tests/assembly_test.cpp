@@ -46,6 +46,16 @@ int main(int argc, char** argv) {
             try { validate_assembly_template(text); } catch (const Error&) { failed = true; }
             require(failed, "Whole-template validation accepted invalid or embedded machine assembly");
         }
+        // Explicit assembly remains a raw channel independent of SDK clocks.
+        {
+            Project raw;
+            auto timer = assemble(raw, "sensing_timer", "=r", integer(32), {}, {}, true);
+            auto reset = assemble(raw, "sensing_resettimer", "", void_type(), {}, {}, true);
+            require(timer.code.at(0).at("inputs").at("VALUE").at("op") == "sensing_timer",
+                    "Explicit assembly must read the native timer");
+            require(reset.code.at(0).at("op") == "sensing_resettimer",
+                    "Explicit assembly must reset the native timer");
+        }
         Project project;
         project.lists["flags"] = Json::array({1, 0});
         Script main;

@@ -44,7 +44,7 @@ public:
     void procedure(const std::string& name, const std::vector<std::string>& params, Script body);
     void green_flag(Script body);
     Json build();
-    void save(const std::string& path);
+    void save(const std::string& path, bool compress = false);
 private:
     struct Procedure { std::string name; std::vector<std::string> params; Script body; };
     std::vector<Procedure> procedures_;

@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <limits>
+#include "archive.hpp"
 #include <set>
 #include <unordered_map>
 
@@ -299,56 +299,6 @@ Json target(bool stage) {
     }
     return result;
 }
-std::uint32_t crc32(const std::string& data) {
-    std::uint32_t crc = 0xffffffffu;
-    for (unsigned char byte : data) {
-        crc ^= byte;
-        for (unsigned bit = 0; bit < 8; ++bit) crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
-    }
-    return ~crc;
-}
-void le16(std::ostream& out, std::uint16_t value) {
-    out.put(static_cast<char>(value & 255)); out.put(static_cast<char>(value >> 8));
-}
-void le32(std::ostream& out, std::uint32_t value) {
-    le16(out, static_cast<std::uint16_t>(value)); le16(out, static_cast<std::uint16_t>(value >> 16));
-}
-std::uint32_t zip_position(std::ostream& out) {
-    const auto position = out.tellp();
-    if (position < 0 || static_cast<std::uint64_t>(position) > std::numeric_limits<std::uint32_t>::max())
-        throw Error("SB3 archive exceeds the supported ZIP32 size");
-    return static_cast<std::uint32_t>(position);
-}
-void write_zip(std::ostream& out, const std::vector<std::pair<std::string, std::string>>& files) {
-    struct Entry { std::string name; std::uint32_t size; std::uint32_t crc; std::uint32_t offset; };
-    std::vector<Entry> entries;
-    if (files.size() > 65535) throw Error("Too many files for ZIP32 archive");
-    for (const auto& file : files) {
-        if (file.first.size() > 65535 || file.second.size() > std::numeric_limits<std::uint32_t>::max())
-            throw Error("SB3 member exceeds the supported ZIP32 size");
-        Entry entry{file.first, static_cast<std::uint32_t>(file.second.size()), crc32(file.second), zip_position(out)};
-        entries.push_back(entry);
-        le32(out, 0x04034b50); le16(out, 20); le16(out, 0x0800); le16(out, 0); // UTF-8, stored
-        le16(out, 0); le16(out, 33); // Fixed 1980-01-01 timestamp makes archives deterministic.
-        le32(out, entry.crc); le32(out, entry.size); le32(out, entry.size);
-        le16(out, static_cast<std::uint16_t>(entry.name.size())); le16(out, 0);
-        out.write(entry.name.data(), static_cast<std::streamsize>(entry.name.size()));
-        out.write(file.second.data(), static_cast<std::streamsize>(file.second.size()));
-    }
-    const auto central_start = zip_position(out);
-    for (const auto& entry : entries) {
-        le32(out, 0x02014b50); le16(out, 20); le16(out, 20); le16(out, 0x0800); le16(out, 0);
-        le16(out, 0); le16(out, 33); le32(out, entry.crc); le32(out, entry.size); le32(out, entry.size);
-        le16(out, static_cast<std::uint16_t>(entry.name.size())); le16(out, 0); le16(out, 0);
-        le16(out, 0); le16(out, 0); le32(out, 0); le32(out, entry.offset);
-        out.write(entry.name.data(), static_cast<std::streamsize>(entry.name.size()));
-    }
-    const auto central_size = zip_position(out) - central_start;
-    le32(out, 0x06054b50); le16(out, 0); le16(out, 0);
-    le16(out, static_cast<std::uint16_t>(entries.size())); le16(out, static_cast<std::uint16_t>(entries.size()));
-    le32(out, central_size); le32(out, central_start); le16(out, 0);
-    if (!out) throw Error("Failed to write SB3 archive");
-}
 void append_extra_files(std::vector<std::pair<std::string, std::string>>& members, const Json& files) {
     if (!files.is_object()) throw Error("Project files must map archive names to UTF-8 text");
     std::set<std::string> names;
@@ -538,7 +488,7 @@ Json Project::build() {
                 {"meta", Json{{"semver", "3.0.0"}, {"vm", "11.0.0"}, {"agent", "s-C-ratch++"}}}};
     if (!debug_map.empty()) {
         debug_map["points"] = std::move(builder.debug_points);
-        const auto checksum = crc32(result.dump());
+        const auto checksum = archive::checksum(result.dump());
         static const char hex[] = "0123456789abcdef";
         std::string fingerprint(8, '0');
         for (unsigned i = 0; i < 8; ++i) fingerprint[7-i] = hex[(checksum >> (i*4)) & 15];
@@ -546,18 +496,20 @@ Json Project::build() {
     }
     return result;
 }
-void Project::save(const std::string& path) {
+void Project::save(const std::string& path, bool compress) {
     const auto output = std::filesystem::u8path(path);
-    const auto project = build();
+    auto project = build();
     auto extension = output.extension().u8string();
     std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     std::vector<std::pair<std::string, std::string>> members;
     if (extension != ".json") {
-        members = {{"project.json", project.dump()}, {std::string(costume_id) + ".svg", costume_svg}};
+        members.emplace_back("project.json", project.dump());
+        project.clear(); // Release the block tree before compression.
+        members.emplace_back(std::string(costume_id) + ".svg", costume_svg);
         for(const auto& asset:assets) {
-            // Only content-addressed SVG names are admitted by the resource
+            // Only content-addressed SVG and PNG names are admitted by the resource
             // linker. Keep the public builder API from introducing ZIP paths.
-            if(asset.first.size()!=36 || asset.first.substr(32)!=".svg" ||
+            if(asset.first.size()!=36 || (asset.first.substr(32)!=".svg" && asset.first.substr(32)!=".png") ||
                !std::all_of(asset.first.begin(),asset.first.begin()+32,[](char c){return (c>='0'&&c<='9')||(c>='a'&&c<='f');}))
                 throw Error("Invalid resource archive name: "+asset.first);
             const auto existing=std::find_if(members.begin(),members.end(),[&](const auto& member){return member.first==asset.first;});
@@ -575,7 +527,7 @@ void Project::save(const std::string& path) {
     if (extension == ".json") {
         stream << project.dump(2) << '\n';
     } else {
-        write_zip(stream, members);
+        archive::write_zip(stream, members, compress);
     }
     stream.flush();
     if (!stream) throw Error("Failed to write project: " + path);

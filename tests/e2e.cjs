@@ -10,19 +10,21 @@ const {runProject} = require('./vm_runner.cjs');
 const {resolveCompiler} = require('./compiler_path.cjs');
 
 const root = path.resolve(__dirname, '..');
-const usage = 'node tests/e2e.cjs [--compiler path|command] [--vm both|scratch|turbowarp] [--case glob] [--exclude glob] [--timeout ms] [--output-dir path] [--report path] [--list]';
+const usage = 'node tests/e2e.cjs [--compiler path|command] [--vm both|scratch|turbowarp] [--case glob] [--exclude glob] [--passes pipeline] [--whole-program] [--timeout ms] [--output-dir path] [--report path] [--list]';
 
 function parse(args) {
     const options = {compiler: undefined,
         vm: 'both', cases: [], exclude: [], timeout: 30000,
         outputDir: path.join(__dirname, '.tmp/e2e', `${process.platform}-${process.arch}`), report: undefined, list: false};
     for (let i = 0; i < args.length; ++i) {
-        if (['--compiler', '--vm', '--case', '--exclude', '--timeout', '--report', '--output-dir'].includes(args[i]) &&
+        if (['--compiler', '--vm', '--case', '--exclude', '--passes', '--timeout', '--report', '--output-dir'].includes(args[i]) &&
             (!args[i + 1] || args[i + 1].startsWith('--'))) throw new Error(`Missing value for ${args[i]}`);
         if (args[i] === '--compiler') options.compiler = args[++i];
         else if (args[i] === '--vm') options.vm = args[++i];
         else if (args[i] === '--case') options.cases.push(args[++i]);
         else if (args[i] === '--exclude') options.exclude.push(args[++i]);
+        else if (args[i] === '--passes') options.passes = args[++i];
+        else if (args[i] === '--whole-program') options.wholeProgram = true;
         else if (args[i] === '--timeout') options.timeout = Number(args[++i]);
         else if (args[i] === '--report') options.report = path.resolve(args[++i]);
         else if (args[i] === '--output-dir') options.outputDir = path.resolve(args[++i]);
@@ -103,12 +105,24 @@ async function main() {
         // A stale artifact must not make a failed compilation look successful.
         if (fs.existsSync(output)) fs.unlinkSync(output);
         const compileStart = performance.now();
-        const compiler = spawnSync(options.compiler, [path.relative(root, source), '-o', path.relative(root, output), ...(fixture.compilerArgs || [])], {
+        // Diagnostic fixtures retain their original pipeline: optimization may
+        // legally erase an operation that a backend rejection test targets.
+        const fixtureArgs = [...(fixture.compilerArgs || [])];
+        if (!fixture.expectCompileError && options.passes) {
+            const end = fixtureArgs.indexOf('--');
+            const oldPass = fixtureArgs.indexOf('--passes');
+            if (oldPass >= 0 && (end < 0 || oldPass < end)) fixtureArgs.splice(oldPass, 2);
+        }
+        const compilerArgs = [
+            ...(!fixture.expectCompileError && options.passes ? ['--passes', options.passes] : []),
+            ...(!fixture.expectCompileError && options.wholeProgram ? ['--whole-program'] : []),
+            ...fixtureArgs]; // Project arguments after -- must stay last.
+        const compiler = spawnSync(options.compiler, [path.relative(root, source), '-o', path.relative(root, output), ...compilerArgs], {
             cwd: root, encoding: 'utf8', timeout: 60000, windowsHide: true, maxBuffer: 8 * 1024 * 1024
         });
         const entry = {fixture: fixture.file, expected: fixture.expectedExitCode ?? fixture.expectedReturn,
             fixtureSha256: hashFile(source),
-            compilerMtime: fs.statSync(options.compiler).mtime.toISOString(), compilerArgs: fixture.compilerArgs || [],
+            compilerMtime: fs.statSync(options.compiler).mtime.toISOString(), compilerArgs,
             compileMs: performance.now() - compileStart, compilerExit: compiler.status,
             compilerStdout: compiler.stdout || '', compilerStderr: compiler.stderr || '', runs: []};
         report.cases.push(entry);

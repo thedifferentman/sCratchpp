@@ -363,7 +363,7 @@ class Evaluator {
             }
             return result;
         }
-        static const std::set<std::string> casts = {"trunc", "zext", "sext", "ptrtoint", "inttoptr"};
+        static const std::set<std::string> casts = {"trunc", "zext", "sext", "ptrtoint", "ptrtoaddr", "inttoptr"};
         static const std::set<std::string> binaries = {
             "add", "sub", "mul", "udiv", "sdiv", "urem", "srem", "and", "or", "xor", "shl", "lshr", "ashr"};
         if (casts.count(op) || binaries.count(op) || op == "icmp") {

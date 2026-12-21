@@ -1,6 +1,6 @@
 # LLVM integer-only floating-point runtime
 
-`softfloat/` supplies exact IEEE binary32/binary64 operations for the Scratch
+`softfloat/` supplies IEEE binary16/binary32/binary64 and bfloat16 operations for the Scratch
 backend. It is compiled from portable C into ordinary LLVM integer operations,
 then linked and lowered through the same byte-memory backend as user code.
 There is no JavaScript, TurboWarp extension, native floating-point shortcut,
@@ -17,6 +17,8 @@ Clang is selected by `--clang`, then `SCRATCH_CLANG` / `CLANG`, then `clang-22`
 or `clang` on `PATH`. An explicitly selected executable that cannot be found
 fails immediately; the build does not silently switch toolchains or probe a
 fixed Windows installation directory. Clang 22.1.8 has been tested.
+The math module also uses llvm-link 22 from the same toolchain. Override
+its path with `SCRATCH_LLVM_LINK`.
 
 The **guest** target defaults to `x86_64-unknown-linux-gnu` on every host. It
 describes the Scratch module's memory ABI, not the operating system running the
@@ -27,6 +29,8 @@ is required. Use `--target` only to deliberately select another guest target.
 The output directory (default `build/runtime`) contains:
 
 - `scratch-float.bc`: one linked runtime module, ready for the LLVM frontend.
+- `scratch-math.bc`, `scratch-math.ll` and `musl-COPYRIGHT.txt` contain the
+  separate math module, readable IR and distribution notices.
 - `scratch-float.ll`: readable equivalent IR for diagnosis.
 - `scratch-float.json`: export list, source list, target, layout, compiler
   version, bitcode checksum and remaining LLVM intrinsic dependencies.
@@ -88,10 +92,13 @@ rounding. The host program must not overwrite the reserved state globals.
 
 ## Public ABI
 
-The authoritative C declarations are in `softfloat/runtime.h`. There are 50
-public entry points. All inputs and results are scalar `uint32_t` or `uint64_t`;
-their LLVM signatures consequently contain only i32/i64, with no C `float` or
-`double`. A signed integer is passed/returned as its two's-complement bit pattern.
+The authoritative C declarations are in `softfloat/runtime.h`. The 86 SoftFloat
+exports operate on i16, i32 or i64 bit patterns. The f16 family parallels
+the f32 and f64 families below. Signed integers use two's complement.
+The bfloat16 wrappers provide arithmetic, sqrt, FMA and narrowing from
+binary32/64. Operations that can lose precision use round-to-odd in the
+binary32 intermediate before the final ties-to-even rounding to bfloat16.
+This retains the direction of rounding even at subnormal midpoints.
 
 | Entry points | Meaning |
 | --- | --- |
@@ -139,42 +146,38 @@ preserve their NaN propagation rules and signed-zero ordering. `fneg/fabs` and
 `copysign` use bit operations without any floating runtime dependency and
 preserve NaN payload bits.
 
-Integers narrower than 32/64 bits are appropriately sign-/zero-extended before
-conversion; narrow integer results are truncated after the runtime conversion.
-Widths above 64 and floating formats other than IEEE binary32/binary64 produce
-contextual diagnostics rather than lossy approximations. Constrained FP,
-floating atomic operations and floating vector reductions are separate
-extensions; they are not implicitly implemented by this lowering pass.
+The wide integer conversion procedures take the width, sign and format
+as parameters. They scan byte slots in Scratch loops. Guard and sticky bits
+allow a single ties-to-even rounding even when the input exceeds 64 bits.
+Ordinary float-to-integer conversions truncate toward zero. The saturating
+intrinsics also handle infinities, NaNs and both signed and unsigned bounds.
 
-The `tests/fixtures/float_*.ll` integration cases cover ordinary arithmetic,
-fused cancellation, signed-zero/NaN min/max, fixed-vector conversions, every
-comparison predicate and runtime-free sign-bit operations. Their expected
-returns have also been checked using native Clang execution. The two negative
-fixtures `negative/float_half.ll` and `negative/float_wide_integer.ll` establish
-explicit unsupported-format and unsupported-width diagnostics.
+Fixed vectors use one scalar body inside a Scratch repeat loop. Ordered
+floating sums and products start with the supplied initial value. The
+min/max reductions share the scalar NaN and signed-zero rules. A floating
+atomic update uses a single load, computation and store in the single
+guest execution context and returns the old value. Constrained FP, x87 and
+quad precision remain outside this implementation.
 
-## LLVM dependency audit
+## Math dependencies
 
-Every build rejects inline assembly, native floating-point arithmetic or
-conversion instructions, and unresolved non-intrinsic declarations. With
-Clang 22.1.8 `-O1`, the current module contains 125 functions before reachability
-pruning and requires only:
+`tools/build_math_runtime.py` builds a pinned subset of musl 1.2.5 with
+private `__sclr_math_` symbols. Programs link this module when they use matching LLVM
+intrinsics or reachable C/C++ SDK calls to private math functions. The frontend first finds the reachable math
+functions, then discovers their SoftFloat dependencies. Math IR uses
+ordinary double operations which go through the same lowering. Narrower
+formats widen to double and convert back at the end. Transcendental
+functions have library accuracy, without a universal correct-rounding
+guarantee. See the [supported intrinsic list](../docs/COMPILER.md#浮点运算范围).
 
-```text
-llvm.abs.i32 / llvm.abs.i64
-llvm.fshl.i64
-llvm.smax.i16
-llvm.umax.i32 / llvm.umin.i32
-llvm.usub.sat.i16
-```
-
-The exact set is recorded in `scratch-float.json`. Vectorization and loop
-unrolling are disabled to limit generated code size. No llvm-link executable is
-required because the selected sources form one translation unit.
+The integer-only module is audited separately. It rejects native floating
+instructions, inline assembly and unresolved non-intrinsic declarations.
+The exact exports and LLVM dependencies are recorded in `scratch-float.json`.
+Both builds disable automatic vectorization and loop unrolling.
 
 ## Verification and limits
 
-The default native suite performs over 66,000 deterministic checks. Finite
+The default native suite performs over 96,000 deterministic checks. Finite
 add/subtract/multiply/divide/remainder/FMA and conversions use an independent
 exact rational oracle with explicit ties-to-even encoding. Tests include normal
 and subnormal inputs, halfway rounding, signed zero, infinities, signaling and
@@ -187,9 +190,9 @@ does not require Python 3.13's `math.fma`, so Python 3.12 remains supported.
 The suite validates this runtime and its wrappers. It does not replace end-to-end
 execution of emitted Scratch blocks, prove exhaustive IEEE conformance, or
 establish Scratch runtime performance. Those are backend integration checks.
-Half precision, x87 extended, quad precision, transcendental functions,
-decimal conversion and constrained floating-point environments are not exposed
-by this initial wrapper ABI.
+The integration fixtures in `tests/fixtures/float_*.ll` also exercise
+the emitted SB3 in Scratch and compiled TurboWarp. Run the vector performance
+gate with `node benchmark/loop_backend.cjs BEFORE AFTER --float --long --turbowarp-only`.
 
 The portable tool-selection and link-argument tests are run with:
 

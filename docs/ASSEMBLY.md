@@ -171,3 +171,7 @@ void scratch_memory_barrier(void) {
 数值用例覆盖负 `i32`、最小整数、`i8` 回绕、`i1`、布尔运算、负小数截断、重复输出赋值、变量与列表、循环、嵌套 reporter、NaN/无穷处理及输入快照。画笔用例检查扩展加载和积木运行，不声称验证实际像素；当前测试运行器没有 renderer。
 
 `double` 桥接另覆盖 15 个确定性结果的 120 字节检查，包括正负零、分数、最大有限数、最小正规数、最小／最大次正规数及 NaN／无穷，并将实际天数 reporter 的 8 字节结果与宿主 binary64 表示逐字节对照。`tests/fixtures/asm_float.ll` 通过完整 LLVM→SB3 流水线验证位模式和日期 reporter；这些用例均在原版 VM 和 TW 编译模式执行。
+
+## 计时
+
+显式内联汇编中的 `sensing_timer` 和 `sensing_resettimer` 直接生成对应的 Scratch 原生积木。长时间不让出线程时，原生计时器可能不会更新。C/C++ 标准库只从 `sensing_dayssince2000` 采样，显式重置原生计时器不会重置标准库时钟。

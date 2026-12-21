@@ -106,7 +106,10 @@ std::string SlotMemory::ensure_fill(unsigned bytes) {
 }
 
 Stmt SlotMemory::fill(Expr destination, Expr byte, unsigned bytes) {
-    if (fixed(bytes)) return call(ensure_fill(bytes), {std::move(destination), mod(std::move(byte), 256)});
+    if (fixed(bytes)) {
+        if (!byte.is_number_integer() || byte < 0 || byte > 255u) byte = mod(std::move(byte), 256);
+        return call(ensure_fill(bytes), {std::move(destination), std::move(byte)});
+    }
     return fill(std::move(destination), std::move(byte), Expr(bytes));
 }
 
@@ -214,6 +217,10 @@ Stmt SlotMemory::check_access(Expr address, Expr bytes) {
     return call(ensure_check(), {std::move(address), std::move(bytes)});
 }
 
+void SlotMemory::prepare(Script& body, Expr address, Expr count, bool boundary_only) {
+    if (tagged) body.push_back(call(boundary_only ? "__scl_split_edges" : "__scl_unpack_range", {address, count}));
+}
+
 std::string SlotMemory::ensure_access(bool writing, unsigned bytes, unsigned valid_bits) {
     if (valid_bits > bytes * 8u || (valid_bits && (valid_bits + 7u) / 8u != bytes))
         throw Error("invalid slot-memory scalar width");
@@ -228,6 +235,7 @@ std::string SlotMemory::ensure_access(bool writing, unsigned bytes, unsigned val
         // address nonetheless so future leaf implementations can remain private.
         const auto address = name + "_address";
         body.push_back(set(address, var(decoded)));
+        prepare(body,var(address),bytes,writing);
         if (writing && top_bits) {
             // Canonicalize before the actual store. Rewriting the destination's
             // top byte afterwards would perform two guest stores (observable for
@@ -265,11 +273,14 @@ std::string SlotMemory::ensure_memory(bool filling) {
         set(destination, var(decoded)),
         check_access(var(destination), arg("N"))
     };
+    prepare(access,var(destination),arg("N"),true);
+    // fill already normalizes the byte, including calls through memset_slot.
     if (filling) access.push_back(fill(var(destination), arg("byte"), arg("N")));
     else {
         access.push_back(call(ensure_decode(pointer_bytes_), {arg("Psrc"), "error: pointer exceeds addressable memory"}));
         access.push_back(set(source, var(decoded)));
         access.push_back(check_access(var(source), arg("N")));
+        prepare(access,var(source),arg("N"),true);
         access.push_back(copy(var(destination), var(source), arg("N")));
     }
     project_.procedure(name, filling ? std::vector<std::string>{"Pdst", "byte", "N"} : std::vector<std::string>{"Pdst", "Psrc", "N"}, {
@@ -289,7 +300,7 @@ Stmt SlotMemory::memmove(Expr destination_pointer, Expr source_pointer, Expr cou
 }
 
 Stmt SlotMemory::memset(Expr destination_pointer, Expr byte, Expr count) {
-    return call(ensure_memory(true), {std::move(destination_pointer), mod(std::move(byte), 256), std::move(count)});
+    return call(ensure_memory(true), {std::move(destination_pointer), std::move(byte), std::move(count)});
 }
 
 std::string SlotMemory::ensure_memory_slot(bool filling, unsigned count_bytes) {
@@ -311,6 +322,6 @@ Stmt SlotMemory::memmove_slot(Expr destination_pointer, Expr source_pointer, Exp
 }
 
 Stmt SlotMemory::memset_slot(Expr destination_pointer, Expr byte, Expr count_slot, unsigned count_bytes) {
-    return call(ensure_memory_slot(true, count_bytes), {std::move(destination_pointer), mod(std::move(byte), 256), std::move(count_slot)});
+    return call(ensure_memory_slot(true, count_bytes), {std::move(destination_pointer), std::move(byte), std::move(count_slot)});
 }
 }

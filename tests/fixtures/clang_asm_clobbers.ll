@@ -21,7 +21,7 @@ attributes #2 = { nounwind }
 !llvm.ident = !{!7}
 
 !0 = distinct !DICompileUnit(language: DW_LANG_C11, file: !1, producer: "clang version 22.1.8 (https://github.com/llvm/llvm-project ca7933e47d3a3451d81e72ac174dcb5aa28b59d1)", isOptimized: true, runtimeVersion: 0, emissionKind: NoDebug, splitDebugInlining: false, nameTableKind: None)
-!1 = !DIFile(filename: "cmake-build-debug/assembly-test\\clang-input.c", directory: "C:\\Users\\29412\\Desktop\\Coding\\s\C2\B7C\C2\B7ratch++")
+!1 = !DIFile(filename: "cmake-build-debug/assembly-test\\clang-input.c", directory: ".")
 !2 = !{i32 2, !"Debug Info Version", i32 3}
 !3 = !{i32 1, !"wchar_size", i32 2}
 !4 = !{i32 8, !"PIC Level", i32 2}

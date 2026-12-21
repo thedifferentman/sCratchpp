@@ -36,8 +36,8 @@ def nearest_even(numerator: int, denominator: int) -> int:
     return q + (2 * r > denominator or (2 * r == denominator and q % 2 != 0))
 
 
-def exact_bits(value: Fraction, width: int, negative_zero: bool = False) -> int:
-    precision, bias = (24, 127) if width == 32 else (53, 1023)
+def exact_bits(value: Fraction, width: int, negative_zero: bool = False, *, bfloat=False) -> int:
+    precision, bias = {16: (8, 127) if bfloat else (11, 15), 32: (24, 127), 64: (53, 1023)}[width]
     sign = int(value < 0 or (not value and negative_zero)) << (width - 1)
     if not value:
         return sign
@@ -135,8 +135,9 @@ def main() -> None:
 
     def function(name, output, *inputs):
         fn = getattr(library, "__sclr_" + name)
-        fn.restype = ctypes.c_uint32 if output == 32 else ctypes.c_uint64
-        fn.argtypes = [ctypes.c_uint32 if width == 32 else ctypes.c_uint64 for width in inputs]
+        types = {16: ctypes.c_uint16, 32: ctypes.c_uint32, 64: ctypes.c_uint64}
+        fn.restype = types[output]
+        fn.argtypes = [types[width] for width in inputs]
         return fn
 
     def check(actual, expected, width, context, *, nan_equivalent=True):
@@ -289,6 +290,33 @@ def main() -> None:
         for a, b, c in fma_specials:
             check(fma(a, b, c), exact_fma_bits(a, b, c, width), width,
                   f"f{width} special fma {a:x} {b:x} {c:x}")
+
+    for fmt in ("f16", "bf16"):
+        bf = fmt == "bf16"
+        limit = 0x7f80 if bf else 0x7c00
+        narrow = function("f64_to_" + fmt, 16, 64)
+        fused = function(fmt + "_fma", 16, 16, 16, 16)
+        ops = {op: function(fmt + "_" + op, 16, 16, 16) for op in ("add", "sub", "mul", "div")}
+
+        def small_value(bits):
+            if bf:
+                return decode(bits << 16, 32)
+            return struct.unpack("<e", bits.to_bytes(2, "little"))[0]
+
+        def check_small(actual, value, label):
+            check(actual, exact_bits(value, 16, bfloat=bf), 16, fmt + " " + label, nan_equivalent=False)
+
+        # Test exact midpoint and both immediate binary64 neighbours.
+        for bits in (0, 1, limit - 2, 0x3f80, 0x3c01, 0x7f if bf else 0x3ff):
+            mid = (small_value(bits) + small_value(bits + 1)) / 2
+            for x in (math.nextafter(mid, 0), mid, math.nextafter(mid, math.inf)):
+                check_small(narrow(encode(x, 64)), Fraction(x), "midpoint")
+        for _ in range(args.samples):
+            a, b, c = (rng.randrange(1, limit) | (rng.getrandbits(1) << 15) for _ in range(3))
+            x, y, z = (Fraction(small_value(t)) for t in (a, b, c))
+            for op, exact in (("add", x+y), ("sub", x-y), ("mul", x*y), ("div", x/y)):
+                check_small(ops[op](a, b), exact, op)
+            check_small(fused(a, b, c), x*y+z, "fma")
 
     # FMA's single rounding must survive translation; these are nonzero even
     # though separately rounded multiplication followed by addition yields zero.

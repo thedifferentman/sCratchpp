@@ -1,4 +1,4 @@
-"""Build the portable, no-exception base C++ SDK (no host C/C++ SDK).
+"""Build the portable, dual-mode base C++ SDK (no host C/C++ SDK).
 
 The installed manifest is also consumed by the VS Code template.  All paths in
 it are relative to the SDK, so copying/installing the directory is sufficient.
@@ -50,6 +50,16 @@ def _compiler_flags(clang: str, sdk: Path, manifest: dict) -> list[str]:
     return flags
 
 
+def install_streams(headers: Path) -> None:
+    # Keep the pinned libc++ sources intact. Direct SDK consumers and the
+    # stdlib build itself use libc++ unless scrate selected the host bridge.
+    shutil.copytree(RUNTIME / "host", headers / "__scrpp", dirs_exist_ok=True)
+    original = (LIBCXX / "include/iostream").read_bytes()
+    (headers / "iostream").write_bytes(
+        b'#if defined(SCRPP_HAS_CONSOLE) && !SCRPP_HAS_CONSOLE\n#include <__scrpp/streams.hpp>\n#else\n'
+        + original + b'\n#endif\n')
+
+
 def build(clang: str, output: Path, llvm_link: str | None = None,
           heap_bytes: int = 16384) -> None:
     output = output.resolve()
@@ -73,7 +83,9 @@ def build(clang: str, output: Path, llvm_link: str | None = None,
     headers = output / "include" / "c++" / "v1"
     headers.mkdir(parents=True, exist_ok=True)
     shutil.copytree(LIBCXX / "include", headers, dirs_exist_ok=True)
+    install_streams(headers)
     shutil.copytree(RUNTIME / "include", output / "include", dirs_exist_ok=True)
+    shutil.copyfile(ROOT / "template/include/scratch.hpp", output / "include/scratch.hpp")
     # Remove only the generated optional-library artifacts from older SDKs.
     # Resolve and check each target before recursive removal, including on Windows.
     for library in ("console", "events", "pte"):
@@ -103,19 +115,25 @@ def build(clang: str, output: Path, llvm_link: str | None = None,
                              "localization": "C", "filesystem": False}}
     objects = output / "objects"
     objects.mkdir(exist_ok=True)
-    flags = _compiler_flags(clang, output, manifest)
     inputs = [LIBCXX / "src" / (name + ".cpp") for name in SOURCES]
     inputs += sorted((RUNTIME / "src").glob("*.cpp"))
-    bitcode = []
-    for index, source in enumerate(inputs):
-        artifact = objects / (str(index) + "-" + source.stem + ".bc")
-        command = [clang, *flags, "-ffreestanding", "-std=c++20", "-O1", "-fno-vectorize", "-fno-slp-vectorize",
-                   "-D_LIBCPP_BUILDING_LIBRARY", "-DSCRATCH_HEAP_BYTES=" + str(heap_bytes),
-                   "-I", str(LIBCXX / "src"), "-I", str(LIBCXX / "src/include"), "-I", str(ROOT / "third_party/llvm-libc"), "-emit-llvm", "-c", str(source), "-o", str(artifact)]
-        print("Compiling " + source.name, flush=True)
-        subprocess.run(command, check=True)
-        bitcode.append(str(artifact))
-    subprocess.run([link, *bitcode, "-o", str(output / manifest["bitcode"][0])], check=True)
+    manifest["exception_bitcode"] = ["lib/scratch-stdlib-eh.bc"]
+    for exceptions in (False, True):
+        suffix = "-eh" if exceptions else ""
+        flags = _compiler_flags(clang, output, manifest)
+        if exceptions:
+            flags[flags.index("-fno-exceptions")] = "-fexceptions"
+        bitcode = []
+        for index, source in enumerate(inputs):
+            artifact = objects / (str(index) + suffix + "-" + source.stem + ".bc")
+            math_flags = ["-fno-math-errno", "-ffp-contract=off"] if source == RUNTIME / "src/math.cpp" else []
+            command = [clang, *flags, *math_flags, "-ffreestanding", "-std=c++20", "-O1", "-fno-vectorize", "-fno-slp-vectorize",
+                       "-D_LIBCPP_BUILDING_LIBRARY", "-DSCRATCH_HEAP_BYTES=" + str(heap_bytes),
+                       "-I", str(LIBCXX / "src"), "-I", str(LIBCXX / "src/include"), "-I", str(ROOT / "third_party/llvm-libc"), "-emit-llvm", "-c", str(source), "-o", str(artifact)]
+            print("Compiling " + source.name, flush=True)
+            subprocess.run(command, check=True)
+            bitcode.append(str(artifact))
+        subprocess.run([link, *bitcode, "-o", str(output / manifest["exception_bitcode" if exceptions else "bitcode"][0])], check=True)
     (output / "lib/scrpp-stdlib.bc").unlink(missing_ok=True)
     temporary_manifest = output / "manifest.json.tmp"
     temporary_manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

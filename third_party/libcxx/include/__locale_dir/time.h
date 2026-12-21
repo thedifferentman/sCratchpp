@@ -755,6 +755,25 @@ extern template class _LIBCPP_EXTERN_TEMPLATE_TYPE_VIS time_put_byname<char>;
 extern template class _LIBCPP_EXTERN_TEMPLATE_TYPE_VIS time_put_byname<wchar_t>;
 #  endif
 
+// Scratch: leave both tables out of programs that never format or parse
+// dates. A user-supplied facet always takes precedence over the fallback.
+template <> inline bool has_facet<time_get<char> >(const locale&) _NOEXCEPT { return true; }
+template <> inline bool has_facet<time_put<char> >(const locale&) _NOEXCEPT { return true; }
+template <> inline const time_get<char>& use_facet<time_get<char> >(const locale& __l) {
+  if (__l.has_facet(time_get<char>::id))
+    return static_cast<const time_get<char>&>(*__l.use_facet(time_get<char>::id));
+  struct __classic : time_get<char> { __classic() : time_get<char>(1) {} };
+  static const __classic __facet;
+  return __facet;
+}
+template <> inline const time_put<char>& use_facet<time_put<char> >(const locale& __l) {
+  if (__l.has_facet(time_put<char>::id))
+    return static_cast<const time_put<char>&>(*__l.use_facet(time_put<char>::id));
+  struct __classic : time_put<char> { __classic() : time_put<char>(1) {} };
+  static const __classic __facet;
+  return __facet;
+}
+
 _LIBCPP_END_NAMESPACE_STD
 
 #endif // _LIBCPP_HAS_LOCALIZATION

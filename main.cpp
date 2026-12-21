@@ -1,111 +1,191 @@
-#include "scratch/frontend.hpp"
+#include "scratch/assembly.hpp"
 #include "scratch/backend.hpp"
 #include "scratch/float_lower.hpp"
-#include "scratch/prune.hpp"
-#include "scratch/assembly.hpp"
+#include "scratch/frontend.hpp"
 #include "scratch/platform.hpp"
+#include "scratch/prune.hpp"
 #include "scratch/resources.hpp"
+
+#include <charconv>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <filesystem>
+#include <optional>
 
-int run(const std::vector<std::string>& args) {
-    try {
-        std::vector<std::string> inputs;
-        std::vector<std::string> resource_units;
-        std::string output = "out.sb3", dump, float_runtime, runtime_directory, debug_map;
-        scratch::FrontendOptions frontend;
-        frontend.entry_points = {"main"};
-        frontend.asm_validator = scratch::validate_assembly_template;
-        scratch::BackendOptions backend;
-        scratch::Json turbowarp_settings = scratch::Json::object();
-        for (size_t i = 1; i < args.size(); ++i) {
-            const std::string a = args[i];
-            auto value = [&]() -> std::string { if (++i >= args.size()) throw scratch::Error("missing value for " + a); return args[i]; };
-            if (a == "-o" || a == "--output") output = value();
-            else if (a == "--dump-ir") dump = value();
-            else if (a == "--debug-map") { debug_map=value();frontend.debug_info=true;backend.debug_info=true; }
-            else if (a == "--resources") resource_units.push_back(value());
-            else if (a == "--turbowarp-settings") {
-                const auto file=value();
-                std::ifstream stream(std::filesystem::u8path(file));
-                if(!stream)throw scratch::Error("cannot read TurboWarp settings: "+file);
-                stream>>turbowarp_settings;
-            }
-            else if (a == "--passes") frontend.passes = value();
-            else if (a == "--whole-program") frontend.whole_program = true;
-            else if (a == "--data-layout") frontend.default_layout = value();
-            else if (a == "--float-runtime") float_runtime = value();
-            else if (a == "--runtime-dir") runtime_directory = value();
-            else if (a == "--memory") {
-                const auto text=value();size_t consumed=0;const auto n=std::stoull(text,&consumed);
-                if(consumed!=text.size() || n<1024 || n>200000)throw scratch::Error("--memory must be an integer between 1024 and 200000");
-                backend.memory_size=static_cast<unsigned>(n);
-            }
-            else if (a == "--arg") backend.program_args.push_back(value());
-            else if (a == "--") { while(++i<args.size())backend.program_args.push_back(args[i]);break; }
-            else if (a == "--version") { std::cout << "scratch-llvm 0.1.0\n"; return 0; }
-            else if (a == "--help" || a == "-h") {
-                std::cout << "Usage: scratch-llvm input.ll [more.bc ...] -o project.sb3\n"
-                             "  --dump-ir path.json   Write normalized, typed backend input\n"
-                             "  --debug-map path.json Write source/IR/block mapping without adding Scratch blocks\n"
-                             "  --resources path.json Link a prepared resource unit (repeatable)\n"
-                             "  --turbowarp-settings path.json Override stored TurboWarp preferences\n"
-                             "  --passes pipeline    LLVM pass pipeline (optional)\n"
-                             "  --whole-program      Prune final-program exports, preserving required runtime entries\n"
-                             "  --data-layout value  Explicit fallback for modules without layout\n"
-                             "  --float-runtime path Override the integer-only float runtime\n"
-                             "  --runtime-dir dir    Runtime directory (overrides SCRATCH_RUNTIME_DIR)\n"
-                             "  --memory bytes       Program memory capacity (default 65536)\n"
-                             "  --arg value          Append a UTF-8 program argument (argv[0] is program)\n"
-                             "  -- args...           Remaining arguments become program arguments\n"
-                             "Runtime lookup: --float-runtime, --runtime-dir, SCRATCH_RUNTIME_DIR,\n"
-                             "then beside the executable and its installed share/scratch-llvm directory.\n"
-                             "SoftFloat-LICENSE.txt must accompany the selected runtime.\n";
-                return 0;
-            } else if (!a.empty() && a[0] == '-') throw scratch::Error("unknown option: " + a);
-            else inputs.push_back(a);
-        }
-        if (inputs.empty()) throw scratch::Error("no input modules; use --help");
-        auto module = scratch::prune_module(scratch::read_modules(inputs, frontend));
-        const auto dependencies = scratch::floating_dependencies(module);
-        std::string float_license;
-        if (!dependencies.empty()) {
-            const auto runtime = scratch::platform::find_float_runtime(
-                scratch::platform::executable_path(args.front()), float_runtime, runtime_directory,
-                scratch::platform::environment("SCRATCH_RUNTIME_DIR").value_or(""));
-            frontend.runtime_paths.push_back(runtime.bitcode.u8string());
-            auto roots = dependencies; roots.push_back("main");
-            frontend.entry_points = roots;
-            module = scratch::prune_module(scratch::read_modules(inputs, frontend), roots);
-            module = scratch::lower_floating(std::move(module));
-            std::ifstream file(runtime.license, std::ios::binary);
-            if (!file) throw scratch::Error("cannot read SoftFloat license: " + runtime.license.u8string());
-            float_license.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-        } else module = scratch::lower_floating(std::move(module));
-        if (!dump.empty()) { std::ofstream f(std::filesystem::u8path(dump)); if (!f) throw scratch::Error("cannot write " + dump); f << module.dump(2) << '\n'; }
-        auto project = scratch::compile(module, backend);
-        project.turbowarp_settings=turbowarp_settings;
-        scratch::link_resources(project,resource_units);
-        if (!float_license.empty()) project.files["licenses/SoftFloat.txt"] = float_license;
-        project.save(output);
-        if(!debug_map.empty()) {
-            std::ofstream f(std::filesystem::u8path(debug_map),std::ios::binary);
-            if(!f)throw scratch::Error("cannot write debug map: "+debug_map);
-            f<<project.debug_map.dump(2)<<'\n';f.flush();
-            if(!f)throw scratch::Error("failed writing debug map: "+debug_map);
-        }
-        std::cout << "Wrote " << output << '\n';
-        return 0;
-    } catch (const std::exception& e) {
-        std::cerr << "scratch-llvm: error: " << e.what() << '\n';
-        return 1;
-    }
+namespace {
+using scratch::Error;
+using scratch::Json;
+using Strings = std::vector<std::string>;
+namespace fs = std::filesystem;
+
+constexpr auto help = R"(Usage: scratch-llvm [options] input.ll [more.bc ...] [-o project.sb3] [-- args...]
+
+Output
+  -o, --output path           Write an SB3 archive (default out.sb3) or .json
+  --store                     Disable SB3 compression
+  --dump-ir path.json         Write normalized backend input
+  --debug-map path.json       Emit source/IR/block mappings beside the project
+  --resources path.json       Link a prepared resource unit (repeatable)
+  --turbowarp-settings path   Override stored TurboWarp preferences
+
+Compilation
+  --passes pipeline           Run an LLVM optimization pipeline
+  --whole-program             Prune exports except required entry points
+  --data-layout layout        Supply a missing module layout
+  --memory bytes              Program memory, 1024 to 200000 (default 65536)
+  --arg value                 Append a UTF-8 program argument (repeatable)
+  -- args...                  Pass remaining arguments verbatim
+
+Runtime
+  --integer-mode mode         strict (default), fast or ultra
+  --float-mode mode           strict (default), fast or ultra
+  --float-runtime path        Select integer-only float bitcode
+  --runtime-dir dir           Override SCRATCH_RUNTIME_DIR
+  -h, --help                  Show this help
+  --version                   Print version
+
+Runtime lookup: --float-runtime, --runtime-dir, SCRATCH_RUNTIME_DIR,
+then beside the executable and its installed share/scratch-llvm directory.
+SoftFloat-LICENSE.txt must accompany the selected runtime.
+)";
+
+struct Options {
+    Strings inputs, resources;
+    std::string output = "out.sb3", dump, debug_map, settings, float_runtime, runtime_dir;
+    bool compress = true;
+    scratch::FrontendOptions frontend;
+    scratch::BackendOptions backend;
+};
+
+scratch::NumericMode numeric_mode(const std::string& value) {
+    if (value == "strict") return scratch::NumericMode::Strict;
+    if (value == "fast") return scratch::NumericMode::Fast;
+    if (value == "ultra") return scratch::NumericMode::Ultra;
+    throw Error("numeric mode must be strict, fast or ultra");
 }
+
+unsigned memory_size(const std::string& text) {
+    unsigned size = 0;
+    const auto end = text.data() + text.size();
+    const auto parsed = std::from_chars(text.data(), end, size);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || size < 1024 || size > 200000)
+        throw Error("--memory must be an integer between 1024 and 200000");
+    return size;
+}
+
+std::optional<Options> parse(const Strings& args) {
+    Options options;
+    options.frontend.entry_points = {"main"};
+    options.frontend.asm_validator = scratch::validate_assembly_template;
+    for (size_t i = 1; i < args.size(); ++i) {
+        const auto& arg = args[i];
+        auto value = [&]() -> const std::string& {
+            if (++i >= args.size() || (args[i].empty() && arg != "--arg"))
+                throw Error("missing value for " + arg);
+            return args[i];
+        };
+        if (arg == "-h" || arg == "--help") {
+            std::cout << help;
+            return std::nullopt;
+        } else if (arg == "--version") {
+            std::cout << "scratch-llvm " << SCRATCH_VERSION << '\n';
+            return std::nullopt;
+        } else if (arg == "--") {
+            options.backend.program_args.insert(options.backend.program_args.end(), args.begin() + i + 1, args.end());
+            break;
+        } else if (arg == "-o" || arg == "--output") options.output = value();
+        else if (arg == "--store") options.compress = false;
+        else if (arg == "--dump-ir") options.dump = value();
+        else if (arg == "--debug-map") options.debug_map = value();
+        else if (arg == "--resources") options.resources.push_back(value());
+        else if (arg == "--turbowarp-settings") options.settings = value();
+        else if (arg == "--passes") options.frontend.passes = value();
+        else if (arg == "--whole-program") options.frontend.whole_program = true;
+        else if (arg == "--data-layout") options.frontend.default_layout = value();
+        else if (arg == "--integer-mode") options.backend.integer_mode = numeric_mode(value());
+        else if (arg == "--float-mode") options.backend.float_mode = numeric_mode(value());
+        else if (arg == "--float-runtime") options.float_runtime = value();
+        else if (arg == "--runtime-dir") options.runtime_dir = value();
+        else if (arg == "--memory") options.backend.memory_size = memory_size(value());
+        else if (arg == "--arg") options.backend.program_args.push_back(value());
+        else if (!arg.empty() && arg.front() == '-') throw Error("unknown option: " + arg);
+        else options.inputs.push_back(arg);
+    }
+    if (options.inputs.empty()) throw Error("no input modules; use --help");
+    options.frontend.debug_info = options.backend.debug_info = !options.debug_map.empty();
+    return options;
+}
+
+void write_json(const std::string& path, const Json& value) {
+    if (path.empty()) return;
+    std::ofstream out(fs::u8path(path), std::ios::binary);
+    if (!out) throw Error("cannot write " + path);
+    out << value.dump(2) << '\n';
+    out.close();
+    if (!out) throw Error("failed writing " + path);
+}
+
+void build(const std::string& executable, Options& options) {
+    auto settings = Json::object();
+    if (!options.settings.empty()) {
+        std::ifstream stream(fs::u8path(options.settings));
+        if (!stream) throw Error("cannot read TurboWarp settings: " + options.settings);
+        settings = Json::parse(stream);
+    }
+
+    auto& frontend = options.frontend;
+    auto module = scratch::prune_module(scratch::read_modules(options.inputs, frontend));
+    const bool native = options.backend.float_mode != scratch::NumericMode::Strict;
+    auto roots = scratch::floating_dependencies(module, native);
+    std::string license, math_license;
+    if (!roots.empty()) {
+        const auto runtime = scratch::platform::find_float_runtime(
+            scratch::platform::executable_path(executable), options.float_runtime, options.runtime_dir,
+            scratch::platform::environment("SCRATCH_RUNTIME_DIR").value_or(""));
+        // First discover the SoftFloat calls reachable *inside* the selected
+        // math functions. Ordinary floating arithmetic never links libm.
+        Strings math_roots;
+        for (const auto& root : roots)
+            if (root.rfind("__sclr_math_", 0) == 0) math_roots.push_back(root);
+        if (!math_roots.empty()) {
+            const auto dir = runtime.bitcode.parent_path();
+            std::ifstream copyright(dir / "musl-COPYRIGHT.txt", std::ios::binary);
+            if (!copyright || !fs::is_regular_file(dir / "scratch-math.bc"))
+                throw Error("math intrinsics require scratch-math.bc and musl-COPYRIGHT.txt in " + dir.u8string());
+            math_license.assign(std::istreambuf_iterator<char>(copyright), std::istreambuf_iterator<char>());
+            frontend.runtime_paths.push_back((dir / "scratch-math.bc").u8string());
+            math_roots.push_back("main");
+            frontend.entry_points = math_roots;
+            module = scratch::prune_module(scratch::read_modules(options.inputs, frontend), math_roots);
+            roots = scratch::floating_dependencies(module, native);
+        }
+        frontend.runtime_paths.push_back(runtime.bitcode.u8string());
+        roots.push_back("main");
+        frontend.entry_points = roots;
+        module = scratch::prune_module(scratch::read_modules(options.inputs, frontend), roots);
+        std::ifstream file(runtime.license, std::ios::binary);
+        if (!file) throw Error("cannot read SoftFloat license: " + runtime.license.u8string());
+        license.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }
+    module = scratch::lower_floating(std::move(module), native);
+    write_json(options.dump, module);
+    auto project = scratch::compile(module, options.backend);
+    module.clear();
+    project.turbowarp_settings = std::move(settings);
+    scratch::link_resources(project, options.resources);
+    if (!license.empty()) project.files["licenses/SoftFloat.txt"] = std::move(license);
+    if (!math_license.empty()) project.files["licenses/musl-COPYRIGHT.txt"] = std::move(math_license);
+    project.save(options.output, options.compress);
+    write_json(options.debug_map, project.debug_map);
+    std::cout << "Wrote " << options.output << '\n';
+}
+} // namespace
 
 int main(int argc, char** argv) {
     try {
-        return run(scratch::platform::arguments(argc, argv));
+        const auto args = scratch::platform::arguments(argc, argv);
+        if (auto options = parse(args)) build(args.front(), *options);
+        return 0;
     } catch (const std::exception& e) {
         std::cerr << "scratch-llvm: error: " << e.what() << '\n';
         return 1;

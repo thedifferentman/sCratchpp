@@ -38,10 +38,23 @@ SCLR_FLOAT_API uint32_t __sclr_f##BITS##_to_u32(UINT); \
 SCLR_FLOAT_API uint64_t __sclr_f##BITS##_to_i64(UINT); \
 SCLR_FLOAT_API uint64_t __sclr_f##BITS##_to_u64(UINT);
 
+SCLR_DECLARE_FLOAT(16, uint16_t)
 SCLR_DECLARE_FLOAT(32, uint32_t)
 SCLR_DECLARE_FLOAT(64, uint64_t)
 #undef SCLR_DECLARE_FLOAT
 
+SCLR_FLOAT_API uint32_t __sclr_f16_to_f32(uint16_t);
+SCLR_FLOAT_API uint64_t __sclr_f16_to_f64(uint16_t);
+SCLR_FLOAT_API uint16_t __sclr_f32_to_f16(uint32_t);
+SCLR_FLOAT_API uint16_t __sclr_f64_to_f16(uint64_t);
+SCLR_FLOAT_API uint16_t __sclr_f32_to_bf16(uint32_t);
+SCLR_FLOAT_API uint16_t __sclr_f64_to_bf16(uint64_t);
+SCLR_FLOAT_API uint16_t __sclr_bf16_add(uint16_t, uint16_t);
+SCLR_FLOAT_API uint16_t __sclr_bf16_sub(uint16_t, uint16_t);
+SCLR_FLOAT_API uint16_t __sclr_bf16_mul(uint16_t, uint16_t);
+SCLR_FLOAT_API uint16_t __sclr_bf16_div(uint16_t, uint16_t);
+SCLR_FLOAT_API uint16_t __sclr_bf16_fma(uint16_t, uint16_t, uint16_t);
+SCLR_FLOAT_API uint16_t __sclr_bf16_sqrt(uint16_t);
 SCLR_FLOAT_API uint64_t __sclr_f32_to_f64(uint32_t);
 SCLR_FLOAT_API uint32_t __sclr_f64_to_f32(uint64_t);
 

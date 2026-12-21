@@ -24,12 +24,36 @@ target_link_libraries(scratch-platform PUBLIC scratch-host)
 if(WIN32)
   target_link_libraries(scratch-platform PUBLIC shell32)
 endif()
-add_library(scratch-core STATIC src/frontend.cpp src/blocks.cpp src/numeric.cpp src/slot_memory.cpp src/slot_numeric.cpp src/constants.cpp src/backend.cpp src/prune.cpp src/float_lower.cpp src/assembly.cpp src/resources.cpp)
+add_library(scratch-core STATIC src/archive.cpp src/frontend.cpp src/blocks.cpp src/numeric.cpp src/slot_memory.cpp src/slot_numeric.cpp src/constants.cpp src/backend.cpp src/prune.cpp src/float_lower.cpp src/assembly.cpp src/resources.cpp)
 target_include_directories(scratch-core PUBLIC include)
 target_include_directories(scratch-core SYSTEM PUBLIC third_party/nlohmann/include)
 target_link_libraries(scratch-core PUBLIC scratch-host scratch-llvm-c)
+option(SCRATCH_COMPRESS_SB3 "Enable DEFLATE when zlib is available" ON)
+if(SCRATCH_COMPRESS_SB3)
+  if(WIN32 AND NOT ZLIB_ROOT)
+    set(ZLIB_ROOT "${LLVM_ROOT}")
+  endif()
+  find_package(ZLIB 1.2.9 QUIET)
+  if(ZLIB_FOUND)
+    target_link_libraries(scratch-core PRIVATE ZLIB::ZLIB)
+    set_source_files_properties(src/archive.cpp PROPERTIES COMPILE_DEFINITIONS SCRATCH_WITH_ZLIB)
+    if(ZLIB_ROOT AND EXISTS "${ZLIB_ROOT}/share/licenses/zlib/LICENSE")
+      install(FILES "${ZLIB_ROOT}/share/licenses/zlib/LICENSE"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/scratch-llvm/licenses" RENAME zlib.txt)
+    endif()
+    message(STATUS "SB3 compression: zlib ${ZLIB_VERSION_STRING}")
+  else()
+    message(STATUS "SB3 compression: zlib not found, storing uncompressed members")
+  endif()
+endif()
+add_executable(scratch-io src/host_io.cpp)
+target_link_libraries(scratch-io PRIVATE scratch-host)
+install(TARGETS scratch-io RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 add_executable(scratch-llvm main.cpp)
+add_dependencies(scratch-llvm scratch-io)
+target_compile_definitions(scratch-llvm PRIVATE SCRATCH_VERSION="${PROJECT_VERSION}")
 target_link_libraries(scratch-llvm PRIVATE scratch-core scratch-platform)
+
 add_custom_target(scratch-resource-tools
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/build_resources.py" "${PROJECT_BINARY_DIR}/build_resources.py"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/scrate.py" "${PROJECT_BINARY_DIR}/scrate.py"
@@ -48,22 +72,25 @@ if(NOT SCRATCH_CLANG_EXECUTABLE)
 endif()
 option(SCRATCH_BUILD_FLOAT_RUNTIME "Build the vendored exact guest floating-point runtime" ON)
 if(SCRATCH_BUILD_FLOAT_RUNTIME)
-  file(GLOB_RECURSE FLOAT_RUNTIME_SOURCES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/runtime/softfloat/*")
+  file(GLOB_RECURSE FLOAT_RUNTIME_SOURCES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/runtime/softfloat/*"
+    "${PROJECT_SOURCE_DIR}/runtime/math/*" "${PROJECT_SOURCE_DIR}/third_party/musl/*")
   set(FLOAT_RUNTIME_BC "${PROJECT_BINARY_DIR}/runtime/scratch-float.bc")
-  add_custom_command(OUTPUT "${FLOAT_RUNTIME_BC}" "${PROJECT_BINARY_DIR}/runtime/SoftFloat-LICENSE.txt"
+  set(FLOAT_RUNTIME_FILES "${FLOAT_RUNTIME_BC}" "${PROJECT_BINARY_DIR}/runtime/SoftFloat-LICENSE.txt"
+      "${PROJECT_BINARY_DIR}/runtime/scratch-math.bc" "${PROJECT_BINARY_DIR}/runtime/musl-COPYRIGHT.txt")
+  add_custom_command(OUTPUT ${FLOAT_RUNTIME_FILES}
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/build_float_runtime.py"
       --clang "${SCRATCH_CLANG_EXECUTABLE}" --llvm-library "${LLVM_C_RUNTIME}" --output-dir "${PROJECT_BINARY_DIR}/runtime"
-    DEPENDS tools/build_float_runtime.py tools/toolchain.py ${FLOAT_RUNTIME_SOURCES}
+    DEPENDS tools/build_float_runtime.py tools/build_math_runtime.py tools/toolchain.py ${FLOAT_RUNTIME_SOURCES}
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
-  add_custom_target(scratch-float-runtime DEPENDS "${FLOAT_RUNTIME_BC}")
-  add_dependencies(scratch-llvm scratch-float-runtime)
-  add_custom_command(TARGET scratch-llvm POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${FLOAT_RUNTIME_BC}" "$<TARGET_FILE_DIR:scratch-llvm>"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_BINARY_DIR}/runtime/SoftFloat-LICENSE.txt" "$<TARGET_FILE_DIR:scratch-llvm>" VERBATIM)
-  install(FILES "${FLOAT_RUNTIME_BC}" "${PROJECT_BINARY_DIR}/runtime/SoftFloat-LICENSE.txt" DESTINATION "${CMAKE_INSTALL_DATADIR}/scratch-llvm")
+  add_custom_target(scratch-float-runtime DEPENDS ${FLOAT_RUNTIME_FILES})
+  add_custom_target(scratch-float-copy
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${FLOAT_RUNTIME_FILES} "$<TARGET_FILE_DIR:scratch-llvm>"
+    DEPENDS scratch-float-runtime VERBATIM)
+  add_dependencies(scratch-llvm scratch-float-copy)
+  install(FILES ${FLOAT_RUNTIME_FILES} DESTINATION "${CMAKE_INSTALL_DATADIR}/scratch-llvm")
 endif()
 
-option(SCRATCH_BUILD_STDLIB "Build the no-exceptions guest base C++ SDK" ON)
+option(SCRATCH_BUILD_STDLIB "Build the guest C++ SDK with and without exception support" ON)
 set(SCRATCH_HEAP_BYTES 16384 CACHE STRING "Guest C/C++ allocator arena size in bytes")
 if(SCRATCH_BUILD_STDLIB)
   if(Python3_VERSION VERSION_LESS 3.11)
@@ -74,10 +101,10 @@ if(SCRATCH_BUILD_STDLIB)
     "${PROJECT_SOURCE_DIR}/third_party/llvm-libc/*" "${PROJECT_SOURCE_DIR}/third_party/musl/*")
   set(STDLIB_DIRECTORY "${PROJECT_BINARY_DIR}/stdlib")
   add_custom_command(OUTPUT "${STDLIB_DIRECTORY}/manifest.json"
-    BYPRODUCTS "${STDLIB_DIRECTORY}/lib/scratch-stdlib.bc"
+    BYPRODUCTS "${STDLIB_DIRECTORY}/lib/scratch-stdlib.bc" "${STDLIB_DIRECTORY}/lib/scratch-stdlib-eh.bc"
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/build_stdlib.py"
       --clang "${SCRATCH_CLANG_EXECUTABLE}" --output-dir "${STDLIB_DIRECTORY}" --heap-bytes "${SCRATCH_HEAP_BYTES}"
-    DEPENDS tools/build_stdlib.py tools/toolchain.py ${STDLIB_SOURCES}
+    DEPENDS tools/build_stdlib.py tools/toolchain.py template/include/scratch.hpp ${STDLIB_SOURCES}
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
   add_custom_target(scratch-stdlib DEPENDS "${STDLIB_DIRECTORY}/manifest.json")
   add_dependencies(scratch-llvm scratch-stdlib)
@@ -97,7 +124,7 @@ if(WIN32)
   install(CODE "file(GLOB _scratch_dlls \"$<TARGET_FILE_DIR:scratch-llvm>/*.dll\")\nif(_scratch_dlls)\n  file(INSTALL DESTINATION \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}\" TYPE FILE FILES \${_scratch_dlls})\nendif()")
 endif()
 install(TARGETS scratch-llvm RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
-install(FILES README.md DESIGN.md DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+install(FILES README.md DESIGN.md logo.svg DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION "${CMAKE_INSTALL_DATADIR}/scratch-llvm/licenses")
 install(DIRECTORY docs/ DESTINATION "${CMAKE_INSTALL_DOCDIR}/docs")
@@ -178,6 +205,11 @@ if(BUILD_TESTING)
     add_test(NAME debug-cli COMMAND "${NODE_EXECUTABLE}" --test "${PROJECT_SOURCE_DIR}/debugger/tests/cli.test.cjs")
     add_test(NAME slot-runtime-vm COMMAND "${NODE_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/slot_runtime_vm.cjs" "${PROJECT_BINARY_DIR}/test-output/slot-runtime" "$<TARGET_FILE:scratch-llvm>")
     set_tests_properties(slot-runtime-vm PROPERTIES DEPENDS slot-runtime TIMEOUT 300 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" RUN_SERIAL TRUE)
+    if(SCRATCH_BUILD_FLOAT_RUNTIME)
+      add_test(NAME numeric-modes COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/numeric_modes.py"
+        "$<TARGET_FILE:scratch-llvm>" --node "${NODE_EXECUTABLE}")
+      set_tests_properties(numeric-modes PROPERTIES TIMEOUT 600 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" RUN_SERIAL TRUE)
+    endif()
     if(SCRATCH_BUILD_STDLIB)
       add_test(NAME resource-pipeline COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/resource_pipeline_test.py"
         --compiler "$<TARGET_FILE:scratch-llvm>" --clang "${SCRATCH_CLANG_EXECUTABLE}" --sdk "${STDLIB_DIRECTORY}"
@@ -211,6 +243,10 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME e2e COMMAND "${NODE_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/e2e.cjs" --compiler "$<TARGET_FILE:scratch-llvm>" --output-dir "${PROJECT_BINARY_DIR}/test-output/e2e" --vm both --timeout 60000)
     set_tests_properties(e2e PROPERTIES TIMEOUT 1200 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" RUN_SERIAL TRUE)
+    add_test(NAME e2e-size COMMAND "${NODE_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/e2e.cjs"
+      --compiler "$<TARGET_FILE:scratch-llvm>" --output-dir "${PROJECT_BINARY_DIR}/test-output/e2e-size"
+      --passes "default<Oz>,mergefunc" --whole-program --vm both --timeout 60000)
+    set_tests_properties(e2e-size PROPERTIES TIMEOUT 1200 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" RUN_SERIAL TRUE)
     add_test(NAME assembly-vm COMMAND "${NODE_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/assembly_vm.cjs" "${PROJECT_BINARY_DIR}/test-output")
     set_tests_properties(assembly-vm PROPERTIES DEPENDS assembly TIMEOUT 120 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
   endif()

@@ -844,7 +844,20 @@ public:
                 result["operands"].push_back(operand(LLVMGetOperand(value, i)));
         };
         switch (op) {
-            case LLVMRet: case LLVMUnreachable: add_operands(); break;
+            case LLVMRet: case LLVMUnreachable: case LLVMResume: add_operands(); break;
+            case LLVMLandingPad:
+                result["cleanup"] = LLVMIsCleanup(value) != 0;
+                result["clauses"] = Json::array();
+                for (unsigned n = 0; n < LLVMGetNumClauses(value); ++n) {
+                    auto clause = LLVMGetClause(value, n);
+                    if (LLVMGetTypeKind(LLVMTypeOf(clause)) == LLVMArrayTypeKind) {
+                        Json filter = Json::array();
+                        for (unsigned k = 0; k < LLVMGetArrayLength2(LLVMTypeOf(clause)); ++k)
+                            filter.push_back(operand(LLVMGetAggregateElement(clause, k)));
+                        result["clauses"].push_back({{"filter", std::move(filter)}});
+                    } else result["clauses"].push_back({{"catch", operand(clause)}});
+                }
+                break;
             case LLVMBr:
                 result["targets"] = Json::array();
                 if (LLVMIsConditional(value)) result["operands"].push_back(operand(LLVMGetCondition(value)));
@@ -892,14 +905,20 @@ public:
                 for (unsigned i = 0; i < LLVMGetNumIndices(value); ++i) result["indices"].push_back(indices[i]);
                 add_operands(); break;
             }
-            case LLVMCall: {
+            case LLVMInvoke: case LLVMCall: {
+                if (op == LLVMInvoke) {
+                    result["normal"] = block_id(LLVMGetNormalDest(value));
+                    result["unwind"] = block_id(LLVMGetUnwindDest(value));
+                }
                 LLVMValueRef callee = LLVMGetCalledValue(value);
                 const std::string name = value_name(callee);
+                if (name.rfind("llvm.experimental.constrained.", 0) == 0)
+                    unsupported("constrained FP requires rounding-mode and exception-state support: " + name);
                 result["calling_convention"] = LLVMGetInstructionCallConv(value);
                 result["vararg"] = LLVMIsFunctionVarArg(LLVMGetCalledFunctionType(value)) != 0;
                 result["named_arg_count"] = LLVMCountParamTypes(LLVMGetCalledFunctionType(value));
-                result["tail"] = LLVMIsTailCall(value) != 0;
-                const auto tail_kind = LLVMGetTailCallKind(value);
+                result["tail"] = op == LLVMCall && LLVMIsTailCall(value) != 0;
+                const auto tail_kind = op == LLVMCall ? LLVMGetTailCallKind(value) : LLVMTailCallKindNone;
                 result["tail_kind"] = tail_kind == LLVMTailCallKindMustTail ? "musttail" :
                     tail_kind == LLVMTailCallKindTail ? "tail" : tail_kind == LLVMTailCallKindNoTail ? "notail" : "none";
                 result["attrs"] = attributes(value, static_cast<LLVMAttributeIndex>(LLVMAttributeFunctionIndex), true);
@@ -944,6 +963,15 @@ public:
                 result["volatile"] = LLVMGetVolatile(value) != 0;
                 result["ordering"] = static_cast<unsigned>(LLVMGetOrdering(value));
                 result["operation"] = static_cast<unsigned>(LLVMGetAtomicRMWBinOp(value));
+                switch (LLVMGetAtomicRMWBinOp(value)) {
+                    case LLVMAtomicRMWBinOpFAdd: result["fp_op"] = "fadd"; break;
+                    case LLVMAtomicRMWBinOpFSub: result["fp_op"] = "fsub"; break;
+                    case LLVMAtomicRMWBinOpFMax: result["fp_op"] = "maxnum"; break;
+                    case LLVMAtomicRMWBinOpFMin: result["fp_op"] = "minnum"; break;
+                    case LLVMAtomicRMWBinOpFMaximum: result["fp_op"] = "maximum"; break;
+                    case LLVMAtomicRMWBinOpFMinimum: result["fp_op"] = "minimum"; break;
+                    default: break;
+                }
                 add_operands(); break;
             case LLVMShuffleVector:
                 result["mask"] = Json::array();
@@ -954,7 +982,7 @@ public:
             case LLVMURem: case LLVMSRem: case LLVMShl: case LLVMLShr: case LLVMAShr:
             case LLVMAnd: case LLVMOr: case LLVMXor: case LLVMTrunc: case LLVMZExt:
             case LLVMSExt: case LLVMFPToUI: case LLVMFPToSI: case LLVMUIToFP:
-            case LLVMSIToFP: case LLVMFPTrunc: case LLVMFPExt: case LLVMPtrToInt:
+            case LLVMSIToFP: case LLVMFPTrunc: case LLVMFPExt: case LLVMPtrToInt: case LLVMPtrToAddr:
             case LLVMIntToPtr: case LLVMBitCast: case LLVMSelect: case LLVMExtractElement:
             case LLVMInsertElement: case LLVMFAdd: case LLVMFSub: case LLVMFMul:
             case LLVMFDiv: case LLVMFRem: case LLVMFNeg: case LLVMFreeze: case LLVMVAArg:
@@ -996,7 +1024,12 @@ public:
         }
         if (result["attrs"].contains("null_pointer_is_valid"))
             unsupported("null_pointer_is_valid is incompatible with address zero reservation", value);
-        if (LLVMHasPersonalityFn(value)) unsupported("exception personality functions are not supported yet", value);
+        if (LLVMHasPersonalityFn(value)) {
+            auto personality = value_name(LLVMGetPersonalityFn(value));
+            if (personality != "__gxx_personality_v0" && personality != "__gcc_personality_v0")
+                unsupported("unsupported exception personality '" + personality + "' (expected Itanium C/C++)", value);
+            result["personality"] = personality;
+        }
         const char* gc = LLVMGetGC(value);
         if (gc && *gc) unsupported("garbage-collection strategies are not supported yet", value);
         if (LLVMHasPrefixData(value) || LLVMHasPrologueData(value))
@@ -1075,6 +1108,9 @@ public:
             if (live_ && !live_->count(fn)) continue;
             const std::string name = value_name(fn);
             if (name.rfind("llvm.dbg.", 0) == 0 || name == "llvm.experimental.noalias.scope.decl") continue;
+            // Diagnose constrained operations at their call site, where we
+            // have the function and instruction, before decoding metadata.
+            if (LLVMIsDeclaration(fn) && name.rfind("llvm.experimental.constrained.", 0) == 0) continue;
             result[LLVMIsDeclaration(fn) ? "declarations" : "functions"].push_back(function(fn));
         }
         return result;

@@ -131,6 +131,66 @@ void numeric_tests(Tests& tests,SlotNumeric& numeric) {
         tests.check(body,101,test.expected);
         tests.add_case(std::string(test.op)+" boundary i"+std::to_string(test.bits),body,unsigned(test.expected.size()));
     }
+    for (unsigned bits : {64u, 65u, 127u, 128u, 257u}) {
+        const unsigned n = (bits + 7) / 8;
+        Values ones(n, 255), one(n, 0), negative_three(n, 255);
+        ones.back() = negative_three.back() = (1u << ((bits-1)%8+1)) - 1;
+        one[0] = 1;
+        negative_three[0] = 253;
+        Script body;
+        write(body,100,ones); write(body,200,ones);
+        body.push_back(numeric.binary("mul",bits,101,100,200));
+        tests.check(body,101,one);
+        write(body,100,bytes(3, bits));
+        body.push_back(numeric.binary("mul",bits,199,100,200));
+        tests.check(body,199,negative_three);
+        write(body,100,ones);
+        body.push_back(numeric.compare("sgt",bits,300,100,199));
+        body.push_back(numeric.compare("slt",bits,301,199,100));
+        body.push_back(numeric.compare("eq",bits,302,100,100));
+        write(body,200,one);
+        body.push_back(numeric.compare("slt",bits,303,100,200));
+        body.push_back(numeric.compare("ult",bits,100,100,200));
+        tests.check(body,300,{1,1,1,1});
+        tests.check(body,100,{0});
+        tests.add_case("wide loops i"+std::to_string(bits),body,2*n+5);
+    }
+    // 0x100feff / 0x100ff first estimates a high digit of 1 and
+    // then a low digit of 256. Both require a one-unit correction.
+    for (auto op : {"udiv","urem","sdiv","srem"}) {
+        for (std::uint64_t divisor : {0ULL,0x100ffULL,0xfffffffffffeff01ULL,0xffffffffffffffffULL}) {
+            Script body;
+            const std::uint64_t dividend=0x100feff;
+            write(body,100,bytes(dividend,64)); write(body,200,bytes(divisor,64));
+            body.push_back(numeric.binary(op,64,199,100,200));
+            tests.check(body,199,bytes(reference(op,64,dividend,divisor),64));
+            tests.add_case(std::string(op)+" trial digit correction",body,8);
+        }
+    }
+    for (unsigned bits : {65u,128u,257u}) {
+        const unsigned n=(bits+7)/8;
+        Values all(n,255),zero(n,0),high(n,0);
+        all.back()=(1u<<((bits-1)%8+1))-1;
+        high.back()=1u<<((bits-1)%8);
+        Script body;
+        auto check=[&](const char* op,const Values& x,const Values& y,const Values& expected) {
+            write(body,100,x); write(body,200,y);
+            body.push_back(numeric.binary(op,bits,101,100,200));
+            tests.check(body,101,expected);
+        };
+        check("add",all,bytes(1,bits),zero);
+        check("sub",zero,bytes(1,bits),all);
+        check("shl",bytes(1,bits),bytes(bits-1,bits),high);
+        check("ashr",high,bytes(bits-1,bits),all);
+        check("lshr",high,bytes(bits-1,bits),bytes(1,bits));
+        check("ashr",high,high,zero);
+        Values padded_zero(n,0);
+        if(bits%8)padded_zero.back()=256-(1u<<(bits%8));
+        check("lshr",high,padded_zero,high);
+        check("srem",all,high,all);
+        check("udiv",all,high,bytes(1,bits));
+        tests.add_case("wide carry and variable shift i"+std::to_string(bits),body,9*n);
+    }
     struct Cast { const char* op; unsigned from,to; Values input,expected; };
     Values all257(33,255); all257.back()=1;
     Values zext257(33,0); zext257[0]=255; zext257[1]=255; zext257[2]=1;
@@ -204,12 +264,14 @@ void constant_shift_tests(Tests& tests,SlotNumeric& numeric) {
         const unsigned topbits=(bits-1)%8+1;
         source.back()=(source.back()&((1u<<topbits)-1))|(1u<<(topbits-1));
         const std::set<unsigned> amounts{0u,1u,7u,8u,bits-1,bits,bits+1};
+        std::map<std::string,std::string> procedures;
         for (const std::string op:{"shl","lshr","ashr"}) for (unsigned amount:amounts) {
-            Script body; std::string cached;
+            Script body;
+            auto& cached=procedures[op];
             const auto expected=reference_constant_shift(op,bits,amount,source);
             for (unsigned destination:{99u,100u,101u}) {
                 write(body,100,source);
-                auto operation=numeric.shift_constant(op,bits,amount,destination,100); direct(operation,2);
+                auto operation=numeric.shift_constant(op,bits,amount,destination,100); direct(operation,4);
                 if (!cached.empty() && cached!=operation.at("callee")) throw Error("constant-shift signature did not reuse its procedure");
                 cached=operation.at("callee").get<std::string>();
                 body.push_back(operation); tests.check(body,destination,expected);
@@ -222,7 +284,7 @@ void constant_shift_tests(Tests& tests,SlotNumeric& numeric) {
                 Script positive_body;
                 for (unsigned destination:{99u,100u,101u}) {
                     write(positive_body,100,positive);
-                    auto operation=numeric.shift_constant(op,bits,amount,destination,100); direct(operation,2);
+                    auto operation=numeric.shift_constant(op,bits,amount,destination,100); direct(operation,4);
                     positive_body.push_back(operation); tests.check(positive_body,destination,positive_expected);
                 }
                 tests.add_case("positive ashr constant "+std::to_string(amount)+" i"+std::to_string(bits)+" three overlapping destinations",

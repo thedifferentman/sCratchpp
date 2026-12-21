@@ -28,7 +28,9 @@ int sprintf(char*,const char*,...); int vsprintf(char*,const char*,va_list);
 int asprintf(char**,const char*,...); int vasprintf(char**,const char*,va_list);
 int fprintf(FILE*,const char*,...); int vfprintf(FILE*,const char*,va_list);
 int printf(const char*,...); int vprintf(const char*,va_list);
-int sscanf(const char*,const char*,...);
+int scanf(const char*,...); int vscanf(const char*,va_list);
+int fscanf(FILE*,const char*,...); int vfscanf(FILE*,const char*,va_list);
+int sscanf(const char*,const char*,...); int vsscanf(const char*,const char*,va_list);
 int remove(const char*); int rename(const char*,const char*);
 FILE *fopen(const char*,const char*); FILE *freopen(const char*,const char*,FILE*);
 #ifdef __cplusplus

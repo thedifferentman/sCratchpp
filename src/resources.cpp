@@ -138,20 +138,22 @@ void link_resources(Project& project, const std::vector<std::string>& manifests)
                 name.find("::",prefix.size())!=std::string::npos || name.find('\0')!=std::string::npos)
                 throw Error("Invalid qualified costume name: "+name);
             if(!names.emplace(name,filename).second)throw Error("Duplicate costume: "+name);
-            if(costume.value("dataFormat","")!="svg" || costume.value("bitmapResolution",0)!=1)
-                throw Error("Prepared costumes must use SVG at resolution 1: "+name);
+            const auto format=costume.value("dataFormat","");
+            const int resolution=costume.value("bitmapResolution",0);
+            if(!((format=="svg" && resolution==1) || (format=="png" && resolution==2)))
+                throw Error("Prepared costumes must use SVG at resolution 1 or PNG at resolution 2: "+name);
             for(const auto* field:{"rotationCenterX","rotationCenterY"})
                 if(!costume.contains(field) || !costume[field].is_number() || !std::isfinite(costume[field].get<double>()))
                     throw Error("Invalid rotation center for costume: "+name);
             const auto bytes=read_file(asset_path(manifest,costume.value("path","")));
-            const auto id=resource_md5(bytes), asset=id+".svg";
+            const auto id=resource_md5(bytes), asset=id+"."+format;
             if(costume.value("assetId","")!=id || costume.value("md5ext","")!=asset)
                 throw Error("Resource content hash mismatch: "+name+"; rebuild its resource unit");
             const auto found=project.assets.find(asset);
             if(found!=project.assets.end() && found->second!=bytes)throw Error("Resource hash collision: "+name);
             project.assets.emplace(asset,bytes);
-            project.costumes.push_back({{"name",name},{"assetId",id},{"md5ext",asset},{"dataFormat","svg"},
-                {"bitmapResolution",1},{"rotationCenterX",costume["rotationCenterX"]},{"rotationCenterY",costume["rotationCenterY"]}});
+            project.costumes.push_back({{"name",name},{"assetId",id},{"md5ext",asset},{"dataFormat",format},
+                {"bitmapResolution",resolution},{"rotationCenterX",costume["rotationCenterX"]},{"rotationCenterY",costume["rotationCenterY"]}});
         }
     }
 }

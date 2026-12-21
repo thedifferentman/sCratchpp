@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Triangle · 画笔叠色实验</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6fa;color:#17263b;font:15px/1.6 system-ui,"Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1120px,94%);margin:5vh auto}
+header,footer,label,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{font-size:23px;margin:0;letter-spacing:-.5px}
+h1 span{font-size:15px;font-weight:500;color:#51647e;margin-left:12px}
+header{margin-bottom:18px}
+section{display:grid;grid-template-columns:1fr 310px;background:white;border-radius:16px;border:1px solid #d8e0eb;overflow:hidden;box-shadow:0 10px 30px #243a5710}
+article{display:grid;align-content:center;min-width:0}
+#stage{position:relative;margin:22px;background:radial-gradient(#dce3ed .8px,transparent 1px) center/16px 16px;aspect-ratio:4/3}
+svg{display:block;width:100%;height:100%;position:absolute;overflow:visible}
+button,input,select{font:inherit;color:inherit;accent-color:#355ae4}
+select{width:100%;padding:7px;background:white;border:1px solid #cfd9e7;border-radius:8px}
+button,input[type=number]{background:white;border:1px solid #cfd9e7;border-radius:8px;padding:6px 10px}
+button{cursor:pointer}
+button:hover{background:#edf2ff}
+.point{position:absolute;transform:translate(-50%,-50%);border:2px solid white;background:#193054;color:white;border-radius:50%;width:30px;height:30px;line-height:1;padding:0;font-weight:600;box-shadow:0 1px 5px #182b5340;touch-action:none;cursor:grab;user-select:none}
+.point:hover,.point:focus{background:#355ae4;z-index:2}
+.point:active{cursor:grabbing}
+aside{border-left:1px solid #e3e9f2;padding:28px;display:flex;flex-direction:column;justify-content:center;gap:22px}
+output{font-weight:600;color:#3153d7}
+input[type=range]{width:100%;margin:12px 0 0;cursor:pointer}
+.coords{display:grid;grid-template-columns:24px repeat(2,minmax(0,1fr));gap:9px;align-items:center;text-align:center}
+input[type=number]{width:100%;min-width:0}
+small,footer{color:#566882;font-size:13px}
+footer{flex-wrap:wrap;padding:14px 4px}
+.row{justify-content:flex-start}
+hr{border:0;border-top:1px solid #e3e9f2;width:100%;margin:0}
+@media(max-width:800px){main{margin:18px auto}section{grid-template-columns:1fr}aside{padding:18px;border:0;border-top:1px solid #e3e9f2;gap:14px}h1 span{display:block;margin:0}.point{width:27px;height:27px}}
+</style>
+<main>
+  <header><h1>Triangle<span>画笔叠色实验</span></h1><button id="reset">恢复默认</button></header>
+  <section>
+    <article>
+      <div id="stage">
+        <svg viewBox="-240 -180 480 360" aria-label="三角形画笔轨迹">
+          <g transform="scale(1 -1)">
+            <g id="ink" fill="#2355ee" stroke-linecap="round"></g>
+            <polygon id="outline" fill="none" stroke="#193054" stroke-opacity=".6" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
+          </g>
+        </svg>
+      </div>
+    </article>
+    <aside>
+      <div><label for="mode">绘制方式</label>
+        <select id="mode">
+          <option value="raw">原始画笔</option>
+          <option value="base">归一化 · 不补画</option>
+          <option value="ideal">理想补画 · 子三角形实填</option>
+          <option value="once">递归一层 · 子图画两轮</option>
+          <option value="same">递归一层 · 子图同轮数</option>
+          <option value="twice">递归两层 · 末层画两轮</option>
+        </select>
+      </div>
+      <div id="options" hidden>
+        <label class="row"><input type="checkbox" id="cut" checked>截去绿色底部已覆盖区</label>
+        <label class="row"><input type="checkbox" id="zones" checked>标出首层补画区域</label>
+      </div>
+      <div><label for="alpha"><span id="kind">画笔透明度</span> <output id="percent"></output></label>
+        <input type="range" min="0" max="100" value="55" id="alpha"></div>
+      <div><label for="layers">迭代次数 <output id="count"></output></label>
+        <input type="range" min="1" max="16" value="8" id="layers"></div>
+      <hr>
+      <div>
+        <div>顶点坐标</div>
+        <div class="coords" id="coords"><small></small><small>X</small><small>Y</small></div>
+      </div>
+      <label class="row"><input type="checkbox" id="guide" checked>显示轮廓与拖动点</label>
+    </aside>
+  </section>
+  <footer><span>拖动顶点或输入 Scratch 坐标</span><span id="status" aria-live="polite"></span></footer>
+</main>
+<script>
+const get = id => document.getElementById(id);
+const stage = get('stage'), ink = get('ink'), alpha = get('alpha'), layers = get('layers');
+const vertices = [[-185,-115],[-35,145],[190,-95]];
+const points = structuredClone(vertices), handles = [], fields = [];
+const clamp = (v,max) => Math.min(max,Math.max(-max,Math.round(v)));
+function render(){
+  get('percent').textContent = alpha.value+'%';
+  get('count').textContent = layers.value;
+  const show = get('guide').checked;
+  get('outline').style.display = show ? '' : 'none';
+  get('outline').setAttribute('points',points.join(' '));
+  points.forEach(([x,y],i)=>{
+    const h = handles[i];
+    h.hidden = !show;
+    h.style.left = (50+x/4.8)+'%';
+    h.style.top = (50-y/3.6)+'%';
+    fields[i].forEach((f,j)=>{
+      if(document.activeElement!==f) f.value = points[i][j];
+    });
+  });
+  ink.replaceChildren();
+  const mode = get('mode').value, n = +layers.value;
+  const compensate = !['raw','base'].includes(mode);
+  get('kind').textContent = mode==='raw'?'画笔透明度':'目标透明度';
+  get('options').hidden = !compensate;
+  const guides = [];
+  let lines = 0, fills = 0, lastWidth;
+  function mark(tag,attrs){
+    const el = document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [key,value] of Object.entries(attrs)) el.setAttribute(key,value);
+    ink.append(el);
+  }
+  function paint(tri, rounds, depth, weight){
+    const [a,b,c] = tri;
+    const area2 = Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]));
+    if(!area2)return;
+    // Same incenter and diameter as triangle.cpp, using the cross product for twice the area.
+    const dist = (p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+    const sides = [dist(b,c),dist(c,a),dist(a,b)];
+    const perimeter = sides.reduce((x,y)=>x+y);
+    const center = [0,1].map(j=>tri.reduce((s,p,i)=>s+p[j]*sides[i],0)/perimeter);
+    const diameter = 2*area2/perimeter;
+    const portion = weight/rounds;
+    const opacity = 1-(alpha.value/100)**portion;
+    const inner = scale=>tri.map(p=>p.map((v,j)=>v+(center[j]-v)*scale));
+    for(let k=1;k<=rounds;k++){
+      const scale = 2**(-k), width = diameter*scale;
+      if(tri===points)lastWidth=width;
+      const path = inner(scale);
+      // Pen down at 100% transparency leaves no dot. Restore opacity before moving.
+      path.forEach(([x1,y1],i)=>{
+        const [x2,y2] = path[(i+1)%3];
+        mark('line',{x1,y1,x2,y2,stroke:'#2355ee','stroke-width':width,opacity});
+        lines++;
+      });
+    }
+    if(!depth || rounds<2)return;
+    function child(q,color){
+      if(tri===points && get('zones').checked)
+        guides.push({points:q.join(' '),fill:'none',stroke:color,'stroke-width':1.2});
+      if(mode==='ideal'){
+        mark('polygon',{points:q.join(' '),opacity});
+        fills++;
+      }else paint(q,depth>1||mode==='same'?rounds:2,depth-1,portion);
+    }
+    for(let k=1;k<=rounds-2;k++)child(inner(2**-k),'#d42648');
+    const fraction = get('cut').checked ? 1-2**(1-rounds) : 1;
+    tri.forEach((v,i)=>{
+      const ratio = fraction*sides[i]/perimeter;
+      child(tri.map(p=>p.map((x,j)=>center[j]+ratio*(x-v[j]))),'#008351');
+    });
+  }
+  paint(points,n,mode==='twice'?2:Number(compensate),mode==='raw'?n:1);
+  for(const attrs of guides)mark('polygon',attrs);
+  get('status').textContent = lines ? lines/3+' 次透明落笔 · '+lines+' 条线段'+(fills?' · '+fills+' 块实填':'')+' · 主图末轮笔宽 '+Number(lastWidth.toPrecision(3)):'顶点重合或共线，面积为零';
+}
+points.forEach((p,i)=>{
+  const name = 'ABC'[i], h = document.createElement('button');
+  h.className='point';
+  h.textContent=name;
+  h.setAttribute('aria-label','顶点 '+name+'，方向键移动');
+  stage.append(h);
+  handles.push(h);
+  get('coords').append(Object.assign(document.createElement('span'),{textContent:name}));
+  fields.push([240,180].map((max,j)=>{
+    const f = document.createElement('input');
+    Object.assign(f,{type:'number',min:-max,max,step:1});
+    f.setAttribute('aria-label',name+' 的 '+'XY'[j]+' 坐标');
+    f.oninput=()=>{if(Number.isFinite(f.valueAsNumber)){p[j]=clamp(f.valueAsNumber,max);render()}};
+    f.onblur=()=>{f.value=p[j]};
+    get('coords').append(f);
+    return f;
+  }));
+  let drag;
+  h.onpointerdown=e=>{
+    if(e.button!==0)return;
+    h.setPointerCapture(e.pointerId);
+    drag=[e.clientX,e.clientY,...p];
+  };
+  h.onpointermove=e=>{
+    if(!drag||!h.hasPointerCapture(e.pointerId))return;
+    const rect=stage.getBoundingClientRect();
+    p[0]=clamp(drag[2]+(e.clientX-drag[0])*480/rect.width,240);
+    p[1]=clamp(drag[3]-(e.clientY-drag[1])*360/rect.height,180);
+    render();
+  };
+  h.onlostpointercapture=()=>drag=null;
+  h.onkeydown=e=>{
+    const d={ArrowUp:[0,1],ArrowDown:[0,-1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
+    if(!d)return;
+    e.preventDefault();
+    p[0]=clamp(p[0]+d[0],240);p[1]=clamp(p[1]+d[1],180);render();
+  };
+});
+alpha.oninput=layers.oninput=get('guide').onchange=render;
+for(const id of ['mode','cut','zones'])get(id).onchange=render;
+get('reset').onclick=()=>{
+  points.forEach((p,i)=>Object.assign(p,vertices[i]));
+  alpha.value=alpha.defaultValue;layers.value=layers.defaultValue;
+  get('mode').value='raw';
+  get('cut').checked=get('zones').checked=get('guide').checked=true;render();
+};
+render();
+</script>
+</html>

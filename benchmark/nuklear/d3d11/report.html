@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nuklear · Shapes 与 Direct3D 11</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#141e34;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1392px;margin:auto;padding:32px 4vw}h1{font-size:clamp(24px,3vw,34px);letter-spacing:-1px;margin:0 0 6px}
+p{color:#54617b;margin:0 0 22px}form,footer{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+select{background:white;border:1px solid #c5cfdf;border-radius:7px;color:inherit;font:inherit;padding:6px 10px;margin-left:6px}
+input{accent-color:#335fc0}label{white-space:nowrap}figure{margin:0;min-width:0}figcaption{display:flex;justify-content:space-between;align-items:center;font-weight:650;padding:0 0 9px}
+small{font-weight:400;color:#586880}#view{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:24px 0;overflow:auto}
+img{display:block;width:100%;height:auto}#view.diff{display:block;position:relative;isolation:isolate;max-width:960px}
+.diff figcaption{display:none}.diff figure:last-child{position:absolute;inset:0;mix-blend-mode:difference}
+#view.native{grid-template-columns:repeat(2,var(--width))}#view.native.diff{display:grid;grid-template-columns:var(--width)}
+.native.diff figure:last-child{width:var(--width)}footer{gap:14px 30px;border-top:1px solid #cbd3e1;padding:16px 0}
+b{font-size:21px;font-variant-numeric:tabular-nums;margin-left:8px}footer+p{font-size:13px}
+@media(max-width:820px){main{padding-top:20px}#view{grid-template-columns:1fr}form{gap:8px}}
+</style>
+<main>
+<h1>日食模拟 · 渲染对比</h1>
+<p>两端共用 Nuklear 4.13.4 的布局和输入序列。右图保留了原界面内的文字，切换圆的分段数可以观察日冕边缘。</p>
+<form>
+<label>状态<select id="state"><option value="initial">初始</option><option value="unchecked">关闭日冕</option><option value="dragged">拖到右侧</option><option value="centered">移到中心</option><option value="final">再次拖动</option></select></label>
+<label>分辨率<select id="scale"><option value="1">480 × 360</option><option value="2" selected>960 × 720</option></select></label>
+<label>圆形细分<select id="segments"><option value="22">22 段（默认）</option><option value="96">96 段</option></select></label>
+<label><input type="checkbox" id="native">原始尺寸</label>
+<label><input type="checkbox" id="diff">差异图</label>
+</form>
+<section id="view">
+<figure><figcaption>Shapes <small>TurboWarp · SB3</small></figcaption><img alt="Shapes 画笔层" id="sh"></figure>
+<figure><figcaption>Direct3D 11 <small>Nuklear · Windows</small></figcaption><img alt="D3D11 渲染目标" id="dx"></figure>
+</section>
+<footer aria-live="polite">
+<span>全图平均色差<b id="mae"></b></span>
+<span>预览区平均色差<b id="preview"></b></span>
+<span>差异像素占比<b id="changed"></b></span>
+</footer>
+<p>平均色差取 RGB 三个通道绝对差的平均值，范围为 0 到 255。预览区指星空矩形。任一通道相差超过 8 计为差异像素。差异图中黑色表示相同，勾选原始尺寸可避免图片缩放。</p>
+</main>
+<script>
+const [images, stats] = /*DATA*/;
+const el = id => document.getElementById(id);
+function render() {
+    const scale=el('scale').value, state=el('state').value;
+    const name=scale+'x-'+el('segments').value+'-'+state;
+    el('sh').src='data:image/png;base64,'+images[scale+'x-'+state];
+    el('dx').src='data:image/png;base64,'+images[name];
+    el('view').style.setProperty('--width',480*scale+'px');
+    for(const id of ['diff','native']) el('view').classList.toggle(id,el(id).checked);
+    for(const id of ['mae','preview','changed'])
+        el(id).textContent=stats[name][id].toFixed(2)+(id==='changed'?'%':'');
+}
+document.querySelector('form').onchange=render;
+render();
+</script>
+</html>

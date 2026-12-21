@@ -1,4 +1,16 @@
-# Scratch 内存布局性能对比
+# sCr++ 性能与绘图基准
+
+| 测试 | 入口和结果 |
+| --- | --- |
+| LLVM 降级、循环、异常和数值模式 | [运行脚本](loop_backend.cjs) · [参数、积木数和耗时](../docs/SLOT_RUNTIME.md) |
+| Scratch 原生数值类型 | [var 基准](var_benchmark.py) · [测量结果](../docs/VAR_RESULTS.md) |
+| 几何与透明填充 | [三角形](triangle-stamp/) · [矩形](rect-stamp/) · [圆角矩形](roundrect-stamp/) · [椭圆](ellipse-stamp/) · [贝塞尔曲线](bezier/) |
+| 字形和图章 | [字形图集](glyph-atlas/) · [兼容模式](font-compat/) · [图片](image-stamp/) |
+| 完整界面 | [Shapes](shapes/) · [Nuklear 示例与 Direct3D 对照](../examples/nuklear/) · [不同数值模式下的交互性能](../docs/SLOT_RUNTIME.md#数值模式初版实测) |
+
+各实验的依赖和运行目录见对应说明。生成的项目、截图和计时数据保留在本地。
+
+## Scratch 内存布局性能对比
 
 两份项目使用相同的 32 位整数数据、访问顺序、循环次数和校验公式：
 
@@ -7,7 +19,7 @@
 
 全部使用原版 Scratch 3 积木，无扩展、JavaScript 扩展或 TurboWarp 专用积木。只有一个绿旗入口，所有自定义积木均设置“不刷新屏幕”。
 
-**当前为 v2。修订版已生成并进行静态检查，未由助手运行 Scratch/TurboWarp 性能测试。**
+当前生成器为 v2。以下内容说明测量方法，运行结果以本机重新生成的样本为准。
 
 v1 导出的结果出现大量零秒：普通“计时器”读取的是运行时缓存的时间，warp 执行期间不一定更新。v2 按以下方式计时，仍然只使用原版积木：
 
@@ -19,7 +31,7 @@ v1 导出的结果出现大量零秒：普通“计时器”读取的是运行�
 
 这里先相减、再换算为秒。TurboWarp 的这个积木读取当前系统时间，不依赖同一份帧时间缓存。参考：[项目计时器实现](https://github.com/TurboWarp/scratch-vm/blob/develop/src/io/clock.js)、[daysSince2000 实现](https://github.com/TurboWarp/scratch-vm/blob/develop/src/compiler/jsexecute.js)。
 
-已有 `bytes.txt`、`compact.txt` 属于旧版结果，原样保留。旧版零秒结果不能用于计算性能倍率；请重新加载两份更新后的 sb3 并导出新结果。新结果首行带有 `version=2,clock=dayssince2000`。
+在 `benchmark/` 下运行 `python generate_benchmarks.py` 生成两个项目。旧版零秒结果不能用于计算性能倍率。新版结果首行带有 `version=2,clock=dayssince2000`。
 
 ## 运行
 

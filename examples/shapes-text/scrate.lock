@@ -1,0 +1,21 @@
+{
+  "packages": [
+    {
+      "dependencies": [],
+      "name": "shapes",
+      "sha256": "44203e8ed8a86fe9d940513740879e81f69e73fbf81d5cc6d126ff122d02b59e",
+      "source": {
+        "kind": "path",
+        "path": "../../include/shapes/sCrpp.toml"
+      },
+      "version": "0.1.1"
+    }
+  ],
+  "root": {
+    "dependencies": [
+      "shapes"
+    ],
+    "manifestSha256": "dd9101acc241ab8c329d4410dec79fdf28bc06cc462cdcf70708752b72bfc0c4"
+  },
+  "schemaVersion": 1
+}

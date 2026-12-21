@@ -53,12 +53,13 @@ sCr++ 自有代码采用根目录 [MIT License](LICENSE)。第三方代码、移
 
 | 组件 | 仓库记录 |
 | --- | --- |
+| zlib（可选的 SB3 压缩） | 由构建环境提供，随所用工具链保留 zlib 许可 |
 | LLVM C API 头文件 | `third_party/llvm/LICENSE.txt` |
 | libc++、LLVM libc | `third_party/libcxx/`、`third_party/llvm-libc/` 中的许可、来源和校验清单 |
-| musl 代码 | `third_party/musl/COPYRIGHT`、`UPSTREAM.json` |
+| musl 1.2.5 格式化和数学代码 | `third_party/musl/COPYRIGHT`、`UPSTREAM.json`、`SOURCE_SHA256SUMS`。数学模块的分发文件另包含各源文件的许可声明 |
 | nlohmann/json | `third_party/nlohmann/LICENSE.txt` |
+| Nuklear 4.13.4 | [上游版本](https://github.com/Immediate-Mode-UI/Nuklear/tree/915127a78a8e2695c6afcc3580697b4755a6cc83)，`include/nuklear/LICENSE.nuklear`，Direct3D 参照程序见 `third_party/nuklear/LICENSE` |
 | Berkeley SoftFloat | `runtime/softfloat/` 中的许可和来源文件 |
 | TurboWarp Scaffolding 播放器 | `debugger/player/vendor/LICENSE`、`SOURCE.json` |
 
-本文件随完整 CMake 安装提供。已发布的 scrate 包 ZIP 和网站文件本次保持原样，
-没有用相同版本号覆盖它们；后续包发行也应附带适用的署名及许可材料。
+本文件随完整 CMake 安装提供。发布 scrate 包时请保留相应的署名及许可材料。

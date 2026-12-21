@@ -1,0 +1,35 @@
+{
+  "packages": [
+    {
+      "dependencies": [],
+      "name": "shapes",
+      "sha256": "83dba19465cf4b743714f45c1d4daf4478992db079a7bd12615f4618a7a90ebe",
+      "source": {
+        "kind": "registry",
+        "registry": "https://scrate.shapy.cn/",
+        "url": "https://scrate.shapy.cn/packages/shapes/0.1.1/shapes-0.1.1.zip"
+      },
+      "version": "0.1.1"
+    },
+    {
+      "dependencies": [
+        "shapes"
+      ],
+      "name": "nuklear",
+      "sha256": "69a5a872ad8accbe55d468bdc375ed6740d604fa395335c44956d116c85a2b77",
+      "source": {
+        "kind": "registry",
+        "registry": "https://scrate.shapy.cn/",
+        "url": "https://scrate.shapy.cn/packages/nuklear/0.1.0/nuklear-0.1.0.zip"
+      },
+      "version": "0.1.0"
+    }
+  ],
+  "root": {
+    "dependencies": [
+      "nuklear"
+    ],
+    "manifestSha256": "879fe1580f6ba95e69647e0bf3e05f11f7a136c3c6d232d68a6c0c531617dc37"
+  },
+  "schemaVersion": 1
+}

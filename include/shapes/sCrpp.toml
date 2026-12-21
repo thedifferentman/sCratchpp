@@ -1,0 +1,22 @@
+version = 1
+
+[package]
+name = "shapes"
+version = "0.1.1"
+resource_namespace = "__scl_shapes"
+
+[library]
+sources = ["shapes.cpp"]
+include_dirs = ["include"]
+
+[[lists]]
+file = "tree.txt"
+readonly = true
+
+[[costumes]]
+file = "stripe.png"
+bitmap = true
+
+[[costumes]]
+file = "dot.png"
+bitmap = true

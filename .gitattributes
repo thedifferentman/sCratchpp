@@ -8,10 +8,14 @@
 /third_party/libcxx/** -text
 /third_party/llvm-libc/** -text
 /third_party/musl/** -text
+/third_party/nuklear/** -text
 /include/console/** -text
 /include/events/** -text
 /include/pte/** -text
 /include/triangle/** -text
+/include/var/** -text
+/include/shapes/** -text
+/include/nuklear/** -text
 /debugger/player/vendor/** -text
 /website/dist/** -text
 

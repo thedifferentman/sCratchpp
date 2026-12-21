@@ -1,0 +1,18 @@
+version = 1
+
+[package]
+name = "nuklear_demo"
+version = "0.1.0"
+
+[dependencies]
+nuklear = "0.1.0"
+
+[turbowarp]
+high_quality_pen = true
+offscreen_sprites = false
+remove_limits = false
+
+[shapes.font]
+charset = "gb2312"
+preset = "standard"
+mode = "normal"

@@ -1,0 +1,11 @@
+version = 1
+
+[package]
+name = "nuklear"
+version = "0.1.0"
+
+[library]
+include_dirs = ["include"]
+
+[dependencies]
+shapes = { version = "0.1.1", path = "../shapes" }

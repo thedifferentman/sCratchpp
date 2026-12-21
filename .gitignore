@@ -7,6 +7,9 @@
 /tests/.tmp/
 /template/build/
 /examples/iostream/build/
+/examples/shapes/build/
+/examples/shapes-text/build/
+/examples/nuklear/build/
 
 # Local CMake/Ninja state. CMakePresets.json remains tracked.
 CMakeFiles/

@@ -1,0 +1,20 @@
+version = 1
+[package]
+name = "shape_type"
+version = "0.1.0"
+
+[dependencies]
+shapes = { path = "../../include/shapes", version = "0.1.1" }
+
+[turbowarp]
+high_quality_pen = true
+remove_limits = true
+offscreen_sprites = false
+
+[shapes.font]
+mode = "normal" # Use "compat" on low-precision renderers such as SwiftShader.
+charset = "gb2312"
+preset = "standard"
+
+[[shapes.images]]
+file = "../../template/resources/marker.svg"

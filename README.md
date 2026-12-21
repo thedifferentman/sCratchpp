@@ -1,4 +1,4 @@
-<img src="logo.svg" alt="s·C·ratch++" width="640">
+![s·C·ratch++](logo.svg)
 
 # s·C·ratch++
 
